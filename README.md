@@ -50,15 +50,12 @@ v25.3.0-series-folders.28.
 
 What this fork adds:
 
-- **Series folders** (Options > Save, off by default): each series is saved
-  in its own `<Series Title>` folder inside the picked folder.
-- **Guess language** (off by default, needs Series folders): adds a
-  ` [tag]` such as `[ru]` to the folder name, but only when the language is
-  known for sure: from the chapters' own languages (several give `[mul]`), the
-  language filter (only on sites that offer languages), the site's only
-  language, the language the site's page declares (only when the title is
-  written in its script), or letters that belong to one language (Ukrainian
-  Ї Є Ґ, Russian Ы Э Ъ, Japanese kana, Korean Hangul). Otherwise no tag.
+- **Series folders** (Options > Save, and the CLI's `--series-folder`, off
+  by default): each series is saved in its own `<Series Title>` folder inside
+  the picked folder. elboletaire's design; the fork adds that a series
+  already in one `<Series Title> [xx]` folder, as the fork's old *Guess
+  language* named them, keeps using it. One-off downloads never guess a
+  language.
 - **Portable file and folder names** that are valid on Windows, macOS, Linux
   and Android: `< > | *` and control characters become `_`, a leading `.`
   becomes `_`, Windows device names such as `CON` get `_`, trailing dots and

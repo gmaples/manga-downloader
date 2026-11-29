@@ -151,48 +151,6 @@ describe('Skip existing files', () => {
   });
 });
 
-describe('Series folders and Guess language', () => {
-  // a switch's input, as rendered after its label
-  function input(markup: string, label: string): string {
-    const at = markup.indexOf(`>${label}<`);
-    return at < 0 ? '' : (markup.slice(at).match(/<input[^>]*>/) ?? [''])[0];
-  }
-
-  it('sit in the save group under the folder, before Skip existing files, both off by default', async () => {
-    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
-    const markup = options(base);
-    const folder = markup.indexOf('id="folder-label"');
-    const series = markup.indexOf('>Series folders<');
-    const guess = markup.indexOf('>Guess language<');
-    expect(folder).toBeGreaterThan(markup.indexOf('id="opt-save"'));
-    expect(series).toBeGreaterThan(folder);
-    expect(guess).toBeGreaterThan(series);
-    expect(guess).toBeLessThan(markup.indexOf('>Skip existing files<'));
-    expect(input(markup, 'Series folders')).not.toMatch(/checked=""/);
-    expect(input(markup, 'Guess language')).not.toMatch(/checked=""/);
-  });
-
-  it('greys out Guess language while Series folders is off, keeping its value', async () => {
-    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
-    const off: State = { ...base, options: { ...base.options, seriesFolders: false, guessLanguage: true } };
-    expect(input(options(off), 'Guess language')).toMatch(/disabled=""/);
-    expect(input(options(off), 'Guess language')).toMatch(/checked=""/);
-    const on: State = { ...off, options: { ...off.options, seriesFolders: true } };
-    expect(input(options(on), 'Series folders')).toMatch(/checked=""/);
-    expect(input(options(on), 'Guess language')).not.toMatch(/disabled=""/);
-  });
-
-  it('are locked while a series loads, not while a group runs', async () => {
-    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
-    const loading: State = { ...base, loading: true, options: { ...base.options, seriesFolders: true } };
-    expect(input(options(loading), 'Series folders')).toMatch(/disabled=""/);
-    expect(input(options(loading), 'Guess language')).toMatch(/disabled=""/);
-    const running: State = { ...base, running: true, options: { ...base.options, seriesFolders: true } };
-    expect(input(options(running), 'Series folders')).not.toMatch(/disabled=""/);
-    expect(input(options(running), 'Guess language')).not.toMatch(/disabled=""/);
-  });
-});
-
 describe('Age check', () => {
   /** the fieldset of the "I am over" choice */
   const ageChoice = (markup: string) => markup.match(/<fieldset[^>]*>\s*<legend>I am over<\/legend>[\s\S]*?<\/fieldset>/)?.[0] ?? '';
@@ -305,5 +263,32 @@ describe('translation', () => {
     const markup = optionsIn('ca', { ...base, loading: true });
     expect(markup).toContain('Les opcions estan bloquejades mentre es carrega la sèrie.');
     expect(markup).toContain('Converteix a JPEG');
+  });
+});
+
+describe('Series folders', () => {
+  // the switch's input, as rendered after its label
+  function seriesFolderInput(markup: string): string {
+    const at = markup.indexOf(`>${en('options.seriesFolder.label')}<`);
+    return at < 0 ? '' : (markup.slice(at).match(/<input[^>]*>/) ?? [''])[0];
+  }
+
+  it('sits in the save group before Skip existing files, off by default, with its hint', async () => {
+    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
+    const markup = options(base);
+    const at = markup.indexOf(`>${en('options.seriesFolder.label')}<`);
+    expect(markup).toContain(en('options.seriesFolder.hint'));
+    expect(at).toBeGreaterThan(markup.indexOf('id="opt-save"'));
+    expect(at).toBeLessThan(markup.indexOf('>Skip existing files<'));
+    expect(seriesFolderInput(markup)).not.toMatch(/checked=""/);
+  });
+
+  // the fork's groups: options stay editable while a group runs, for the next one
+  it('is checked when the option is on, and locked while a series loads, not while a group runs', async () => {
+    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
+    const on: State = { ...base, options: { ...base.options, seriesFolder: true } };
+    expect(seriesFolderInput(options(on))).toMatch(/checked=""/);
+    expect(seriesFolderInput(options({ ...on, loading: true }))).toMatch(/disabled=""/);
+    expect(seriesFolderInput(options({ ...on, running: true }))).not.toMatch(/disabled=""/);
   });
 });

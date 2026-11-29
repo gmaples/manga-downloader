@@ -26,14 +26,12 @@ export interface Options {
   /** Re-encodes PNG pages to JPEG when that's smaller */
   compress: boolean;
   skipPages: string;
+  /** Saves each series in a folder named after it inside outputDir */
+  seriesFolder: boolean;
   /** Leaves out the chapters, volumes and bundles whose file is already in the folder */
   skipExisting: boolean;
   filenameTemplate: string;
   browserVisible: boolean;
-  /** Saves into a folder named after the series, inside outputDir. App-only: the CLI has no flag */
-  seriesFolders: boolean;
-  /** Adds the run's language tag to that folder's name ("Title [en]"); only read with seriesFolders */
-  guessLanguage: boolean;
   /** Refuses titles a site rates above age; off, every title loads */
   ageCheck: boolean;
   /** The user's age for ageCheck: 16 or 18, kept while the check is off */

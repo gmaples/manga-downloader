@@ -31,7 +31,7 @@ func readyToStart(t *testing.T, c *Controller) {
 	if err := c.Load(testURL); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolders = true }); err != nil {
+	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolder = true }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.SelectRange("1-2"); err != nil {

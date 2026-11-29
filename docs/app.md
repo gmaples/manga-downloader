@@ -67,17 +67,13 @@ button, *Load* and *Settings*. (To open on the full window instead, turn off
 
 4. **Set the options** in the *Options* tab: the folder the files go to (the
    app creates it if it's missing),
-   *Series folders* (each series saved in its own folder, named after the
-   series, inside that folder; reruns reuse it), *Guess language* (adds the
-   run's language to that folder's name, as `One Piece [en]`, only when it's
-   known: the chapters' own language, the language filter (when the site
-   offers languages), the site's only language, the language the site's page
-   declares (when the title is written in its script), or letters used by one
-   language alone (Ukrainian Ї Є Ґ, Russian Ы Э Ъ, kana, Hangul); mixed languages are
-   `[mul]`, and otherwise no tag is added; it needs *Series folders*), *Skip existing files* (chapters already in the folder aren't
-   downloaded again), *Age check* with *I am over* 16 or 18 (titles a site
-   rates above that age aren't loaded; off, every title loads; for now
-   zenko.online and senkuro.com publish a rating), the format (CBZ, CBR, Folder, EPUB or PDF; EPUB and PDF add a *Reading
+   *Series folders* (each series goes in a folder named after it inside that
+   folder, the same one each time; a series already in one `Title [xx]`
+   folder from an earlier fork build keeps using it), *Skip existing files*
+   (chapters already in the folder aren't downloaded again), *Age check* with
+   *I am over* 16 or 18 (titles a site rates above that age aren't loaded;
+   off, every title loads; for now zenko.online and senkuro.com publish a
+   rating), the format (CBZ, CBR, Folder, EPUB or PDF; EPUB and PDF add a *Reading
    direction*) and *Pack as*: *Chapters* (a file each), *Merged* (a chapter's
    parts in one file), *Volumes* (a file per volume) or *One file* (everything
    together). Under *Pages*, *Convert to JPEG* ticks *AVIF* (on by default,
@@ -92,8 +88,7 @@ button, *Load* and *Settings*. (To open on the full window instead, turn off
    profile between runs (in your cache folder under
    `manga-downloader/browser`), so a check passed once is skipped until it
    expires.
-   *Series folders* and *Guess language* are app-only: the CLI has no flag
-   for them.
+   *Series folders* is the CLI's `--series-folder`.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/06-options-dark.webp">

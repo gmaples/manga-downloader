@@ -258,3 +258,94 @@ func TestDownloadIntoMissingSeriesFolder(t *testing.T) {
 		t.Errorf("failure reported: %q", rec.events)
 	}
 }
+
+// SeriesFolderDir names the untagged folder, unless only one tagged folder of
+// the series is there, which it reuses; it never makes a folder
+func TestSeriesFolderDir(t *testing.T) {
+	tests := []struct {
+		name string
+		dirs []string
+		file string
+		want string
+	}{
+		{"nothing there", nil, "", "One Piece"},
+		{"the untagged folder", []string{"One Piece"}, "", "One Piece"},
+		{"one tagged folder", []string{"One Piece [ru]"}, "", "One Piece [ru]"},
+		{"a region tag", []string{"One Piece [pt-BR]"}, "", "One Piece [pt-BR]"},
+		{"several languages", []string{"One Piece [mul]"}, "", "One Piece [mul]"},
+		{"the untagged folder wins", []string{"One Piece", "One Piece [ru]"}, "", "One Piece"},
+		{"two tagged folders: neither", []string{"One Piece [ru]", "One Piece [en]"}, "", "One Piece"},
+		{"another series' tagged folder", []string{"One Piece Party [ru]"}, "", "One Piece"},
+		{"not a language", []string{"One Piece [Official]"}, "", "One Piece"},
+		{"a file isn't a folder", nil, "One Piece [ru]", "One Piece"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, d := range tt.dirs {
+				if err := os.Mkdir(filepath.Join(root, d), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.file != "" {
+				if err := os.WriteFile(filepath.Join(root, tt.file), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, want := SeriesFolderDir(root, "One Piece"), filepath.Join(root, tt.want); got != want {
+				t.Errorf("SeriesFolderDir = %q, want %q", got, want)
+			}
+			want := len(tt.dirs)
+			if tt.file != "" {
+				want++
+			}
+			if entries, _ := os.ReadDir(root); len(entries) != want {
+				t.Errorf("root holds %d entries, want it untouched", len(entries))
+			}
+		})
+	}
+	// a root that isn't there yet gets the untagged folder
+	missing := filepath.Join(t.TempDir(), "missing")
+	if got, want := SeriesFolderDir(missing, "T"), filepath.Join(missing, "T"); got != want {
+		t.Errorf("missing root: SeriesFolderDir = %q, want %q", got, want)
+	}
+}
+
+// with --series-folder a series reuses the one tagged folder it finds
+func TestDownloadSeriesFolderReusesTheTaggedFolder(t *testing.T) {
+	site := newFakeSite(t, fakeChapter{number: 1, pages: 1})
+	series, root := newSeries(t, site, false)
+	site.Settings.SeriesFolder = true
+	tagged := filepath.Join(root, "Test Series [ru]")
+	if err := os.Mkdir(tagged, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := series.Download(context.Background(), listed(site), nil, "", &recorder{}); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(tagged, "Test Series 1 - Chapter 1.cbz")); err != nil {
+		t.Errorf("chapter not packed in the tagged folder: %v", err)
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 1 {
+		t.Errorf("root holds %d entries, want only the tagged folder", len(entries))
+	}
+}
+
+// a series moved into its folder with WithOutputDir doesn't nest another
+// folder in it when SeriesFolder is on
+func TestWithOutputDirIsTheFolder(t *testing.T) {
+	site := newFakeSite(t, fakeChapter{number: 1, pages: 1})
+	series, root := newSeries(t, site, false)
+	site.Settings.SeriesFolder = true
+	dir := SeriesFolderDir(root, series.Title)
+
+	moved := series.WithOutputDir(dir)
+
+	if got := moved.Dir(); got != dir {
+		t.Errorf("Dir() = %q, want %q", got, dir)
+	}
+	if !site.Settings.SeriesFolder {
+		t.Error("the original settings lost SeriesFolder")
+	}
+}

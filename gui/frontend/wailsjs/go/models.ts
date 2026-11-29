@@ -246,8 +246,7 @@ export namespace main {
 	    skipExisting: boolean;
 	    filenameTemplate: string;
 	    browserVisible: boolean;
-	    seriesFolders: boolean;
-	    guessLanguage: boolean;
+	    seriesFolder: boolean;
 	    ageCheck: boolean;
 	    age: number;
 	
@@ -270,8 +269,7 @@ export namespace main {
 	        this.skipExisting = source["skipExisting"];
 	        this.filenameTemplate = source["filenameTemplate"];
 	        this.browserVisible = source["browserVisible"];
-	        this.seriesFolders = source["seriesFolders"];
-	        this.guessLanguage = source["guessLanguage"];
+	        this.seriesFolder = source["seriesFolder"];
 	        this.ageCheck = source["ageCheck"];
 	        this.age = source["age"];
 	    }

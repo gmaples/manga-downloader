@@ -283,11 +283,10 @@ function defaultOptions(shot: boolean, epub: boolean): Options {
     jpegQuality: 90,
     compress: false,
     skipPages: '',
+    seriesFolder: false,
     skipExisting: false,
     filenameTemplate: TEMPLATE_DEFAULT,
     browserVisible: false,
-    seriesFolders: false,
-    guessLanguage: false,
     ageCheck: false,
     age: 18,
   };

@@ -154,7 +154,7 @@ type diskScan struct {
 // tells it apart from another. c.series isn't nil. The caller holds c.mu.
 func (c *Controller) diskScanLocked() diskScan {
 	s := c.settings
-	dir := runDir(s, c.series, c.series.Chapters)
+	dir := runDir(s, c.series)
 	return diskScan{
 		key:      fmt.Sprintf("%p\x00%s\x00%s\x00%s\x00%d", c.series, dir, s.Format, s.FilenameTemplate, c.lastEnd),
 		dir:      dir,

@@ -1428,7 +1428,7 @@ func (c *Controller) Start() error {
 	}
 	// the run's folder: the picked one, or with series folders on, the
 	// series' folder inside it, made now, as the archivers make no folders
-	outDir := runDir(c.settings, c.series, chapters)
+	outDir := runDir(c.settings, c.series)
 	if outDir != c.settings.OutputDir {
 		// made with the controller free, as a card can be slow to answer;
 		// a load or another Start of the series meanwhile wins
