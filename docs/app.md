@@ -270,6 +270,49 @@ A title the site rates 18+ (zenko.online and senkuro.com give a rating) shows as
 *[Adult Title]* until you click it, which shows it until the app closes. The
 log always writes *[Adult Title]* for it, in file and folder names too.
 
+## Library
+
+The Library tab, beside Options and Activity, keeps a list of series up to
+date. The list is `series.yaml` next to `gui.json`, the same file
+`manga-downloader library` reads (see the CLI guide's *Library* section for
+its format and keys), so the app and the command line share it.
+
+- **Add this series** adds the loaded series, with the language and
+  scanlation group it was loaded with. A series already in the list can't be
+  added twice.
+- **Update all** downloads what's missing of every series in the list, one
+  after another; **Update** on a row does the same for that series alone.
+  Each series is a download of its own in the Activity tab, next to any other
+  download, with every chapter it doesn't have yet saved into its own folder.
+  **Stop** (or Cancel all) stops the series updating and the ones waiting.
+- **Edit** opens a row's options as fields named like the keys of
+  `series.yaml` (`language`, `scanlator`, `folder-language`, `format`,
+  `output-dir`, `volumes`, and any other key from the list below them). An
+  empty field takes the key out. **Remove** takes the series out of the list;
+  its files stay. Either changes only that entry's lines: the file's comments,
+  order and spacing stay as they were.
+- Each row shows the series' folder and how its last update went this
+  session ("12 saved, 3 already there, 1 failed"), or why it failed. A row
+  whose options don't work says why, and its update fails without fetching
+  anything.
+
+A series starts from the app's options (format, file name template, image
+conversion, compression, JPEG quality, reading direction, dedupe), without
+what belongs to the loaded series: language, scanlation group, volumes,
+*Pack as*, skipped pages and folder language come only from `series.yaml`.
+Its `defaults` come next, then the series' own keys. With no `output-dir` in
+`defaults` or the entry, a series saves into a *Manga Downloader* folder
+inside the app's output folder.
+
+The first update of a series with no `folder-language` writes one into its
+entry, once, as the command does: the tag of its folder already there, else
+a guess from the chapters and the site, else `none`. A written value is never
+changed, and one-off downloads never guess.
+
+The tab reads `series.yaml` again whenever it shows, the window gets the
+focus back, or an update changes, so an edit made by hand while the app is
+open shows at once and is never written over. *Show file* opens its folder.
+
 ## Sites without built-in support
 
 A site none of the built-in handlers knows is read by the generic reader. It looks for the series' chapter list in the page's links (the largest set of links that differ only in a number, under the series' address or with a word like "chapter" or "read" in them) and for a chapter's pages in its images (the largest set served from one folder). When the plain page has no chapter list, as on sites built as JavaScript apps, it renders the page in a hidden browser, scrolls it, and reads that, along with the data the page fetched. It never opens a browser window by itself.

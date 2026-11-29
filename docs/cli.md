@@ -380,6 +380,9 @@ series:
 `library --list` prints each entry and the settings it would download with,
 saying where each came from, without downloading anything.
 
+The desktop app's Library tab shows the same file as a list to add to, edit
+and update (see the app guide's *Library* section).
+
 ~~~bash
 manga-downloader library
 manga-downloader library --list ~/my-series.yaml

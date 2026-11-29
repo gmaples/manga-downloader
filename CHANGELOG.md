@@ -21,6 +21,33 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v26.0.0-series-folders.54 (2026-11-29): the Library tab
+
+Branch `fork-library-3-app`, on build 53's branch. Step 4 of the Library mode
+build plan (elboletaire's #502).
+
+- A Library tab beside Options and Activity lists `series.yaml`: each series'
+  title, folder, options and how its last update went. *Add this series*
+  adds the loaded series with its language and group; *Edit* and *Remove*
+  change only that entry's lines, keeping the file's comments.
+- *Update all* and *Update* download what's missing of each series, one after
+  another, each as a download of its own in Activity, with the folder
+  language guessed and written once as the command does. *Stop* and Cancel
+  all stop the queue.
+- With no `output-dir` in `defaults`, the app saves into *Manga Downloader*
+  inside its output folder (the command uses `-o`).
+- The tab reads the file again when it shows, when the window gets the focus
+  back and when an update changes, so hand edits are never written over.
+- Strings in all five window languages; the app guide has a Library section.
+
+Checked live in the real app (`wails dev` under Xvfb, driven by Playwright)
+with mangadex: a series added from the window, *Update all* saved it into
+`Title [en]` and wrote `folder-language: en`; a series added to the file by
+hand showed at the next focus, *Update* saved its 4 chapters into
+`Title [es-LA]` and kept the hand comment; *Edit* wrote `format: epub` in
+place; a second *Update all* left the file as it was; *Remove* took the entry
+out. Not yet run on the Windows PC.
+
 ## v26.0.0-series-folders.53 (2026-11-29): the library command
 
 Branch `fork-library-2-yaml`, commit `735c4c5`, on build 52's branch. Steps 2
