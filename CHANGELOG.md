@@ -2,7 +2,8 @@
 
 This fork's builds, newest first. Each version is a git tag on the commit the
 build was made from. Builds are numbered `vX.Y.Z-series-folders.N`: the
-upstream release merged in (v25.2.0 up to build 27, v25.3.0 from build 28),
+upstream release merged in (v25.2.0 up to build 27, v25.3.0 for builds 28 to 46,
+v26.0.0 from build 47),
 this fork's name, and the build number, which keeps counting across upstream
 releases. In Windows, an exe's Properties > Details show the same version as
 `X.Y.Z.N`; on Android
@@ -19,6 +20,28 @@ as they are.
 
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
+
+## v26.0.0-series-folders.47 (2026-11-29): final, except macOS
+
+Master `25194de`: upstream's master as of 2026-11-29 (`aa9a55d`, v26.0.0
+and 20 commits since v25.3.0) merged into the fork by PR #43, with every
+fork feature kept. This is the final build for Windows (app and command
+line); no macOS build was made.
+
+- **From upstream**: PDF output (CLI `--format pdf`, and PDF in the app's
+  format list), mangafire volume links that land on the linked volume,
+  japscan.foo with its puzzle solved in the browser window, anime-sama.to,
+  mangamoins.com, mangadot.net, toonkotsu.com, lunatoons.net, aquamanga.io
+  and the grabber repairs from upstream's recent smoke runs.
+- **Merge notes**: PDF names follow the fork's portable file-name rules; the
+  duplicate check looks for `.pdf` files in a PDF run; a puzzle brings the
+  fork's off-screen browser window on screen at once; the app's Ukrainian
+  has the new PDF and linked-volume strings.
+- The version now starts with 26.0.0, so the update check no longer offers
+  26.0.0 as newer.
+- Tested by the Go tests, the demo tests, the app's race tests, the 604
+  frontend tests and the website build. Not yet run on Windows. Upstream's
+  new macOS signing check can't run in the fork (no Apple signing keys).
 
 ## v25.3.0-series-folders.42 (2026-11-23)
 
