@@ -16,15 +16,15 @@ import (
 	"github.com/elboletaire/manga-downloader/grabber"
 )
 
-// historyMax is how many series history.txt keeps, newest first
-const historyMax = 100
+// sessionMax is how many series history.txt keeps, newest first
+const sessionMax = 100
 
 // historyTime is how history.txt writes a time, in local time
 const historyTime = "2006-01-02 15:04"
 
-// HistoryEntry is one series in history.txt: the series loaded or downloaded,
+// SessionEntry is one series in history.txt: the series loaded or downloaded,
 // and what the Activity pane showed of it
-type HistoryEntry struct {
+type SessionEntry struct {
 	Title string
 	URL   string
 	// Adult is set when the site rates the title 18+ (grabber.AgeRated), so
@@ -36,12 +36,12 @@ type HistoryEntry struct {
 	Open bool
 	// Chapters are the series' chapters a download took, in the order they
 	// were added, by their row's label
-	Chapters []HistoryChapter
+	Chapters []SessionChapter
 }
 
-// HistoryChapter is a chapter of a HistoryEntry: its label as the Activity
+// SessionChapter is a chapter of a SessionEntry: its label as the Activity
 // pane names it (title and tags), and whether its file was saved
-type HistoryChapter struct {
+type SessionChapter struct {
 	Label string
 	Done  bool
 	// ID is a to-do chapter's historyID, which a rename of the chapter on
@@ -57,7 +57,7 @@ func historyID(f grabber.Filterable) string {
 }
 
 // Todo counts the chapters not saved yet
-func (e HistoryEntry) Todo() int {
+func (e SessionEntry) Todo() int {
 	n := 0
 	for _, ch := range e.Chapters {
 		if !ch.Done {
@@ -71,7 +71,7 @@ func (e HistoryEntry) Todo() int {
 // its place and stays done once it was, a new one is added at the end. A
 // chapter is matched by its ID when both sides have one, else by its label,
 // and keeps its ID only while it's to do.
-func (e *HistoryEntry) addChapters(chapters []HistoryChapter) {
+func (e *SessionEntry) addChapters(chapters []SessionChapter) {
 	at, atID := map[string]int{}, map[string]int{}
 	for i, ch := range e.Chapters {
 		at[ch.Label] = i
@@ -115,8 +115,8 @@ func historySite(raw string) string {
 	return u.Scheme + "://" + u.Host + "/"
 }
 
-// historyPath is history.txt, next to gui.json
-func historyPath(prefsPath string) string {
+// sessionPath is history.txt, next to gui.json
+func sessionPath(prefsPath string) string {
 	return filepath.Join(filepath.Dir(prefsPath), "history.txt")
 }
 
@@ -129,7 +129,7 @@ const historyHeader = `# Manga Downloader history: the series you loaded or down
 
 // formatHistory writes entries as history.txt: plain "key: value" lines, a
 // blank line between series
-func formatHistory(entries []HistoryEntry) []byte {
+func formatHistory(entries []SessionEntry) []byte {
 	var b bytes.Buffer
 	b.WriteString(historyHeader)
 	yesNo := map[bool]string{true: "yes", false: "no"}
@@ -164,11 +164,11 @@ func oneLine(s string) string {
 // parseHistory reads history.txt. A "title:" line or a blank line starts a
 // series; lines starting with # and unknown keys are ignored, and a series
 // without a url is dropped.
-func parseHistory(r io.Reader) []HistoryEntry {
-	var out []HistoryEntry
-	var cur *HistoryEntry
+func parseHistory(r io.Reader) []SessionEntry {
+	var out []SessionEntry
+	var cur *SessionEntry
 	flush := func() {
-		if cur != nil && cur.URL != "" && len(out) < historyMax {
+		if cur != nil && cur.URL != "" && len(out) < sessionMax {
 			out = append(out, *cur)
 		}
 		cur = nil
@@ -193,7 +193,7 @@ func parseHistory(r io.Reader) []HistoryEntry {
 			flush()
 		}
 		if cur == nil {
-			cur = &HistoryEntry{}
+			cur = &SessionEntry{}
 		}
 		switch key {
 		case "title":
@@ -210,7 +210,7 @@ func parseHistory(r io.Reader) []HistoryEntry {
 			cur.Open = isYes(value)
 		case "done", "todo":
 			if value != "" {
-				cur.Chapters = append(cur.Chapters, HistoryChapter{Label: value, Done: key == "done"})
+				cur.Chapters = append(cur.Chapters, SessionChapter{Label: value, Done: key == "done"})
 			}
 		case "todo-id":
 			// the id of the todo line just above it, once
@@ -233,7 +233,7 @@ func isYes(s string) bool {
 
 // loadHistory reads history.txt at path; a missing or unreadable file is an
 // empty history
-func loadHistory(path string) []HistoryEntry {
+func loadHistory(path string) []SessionEntry {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -243,7 +243,7 @@ func loadHistory(path string) []HistoryEntry {
 }
 
 // saveHistory writes entries to path atomically, as saveOptions writes gui.json
-func saveHistory(path string, entries []HistoryEntry) error {
+func saveHistory(path string, entries []SessionEntry) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -317,11 +317,11 @@ func (c *Controller) maskLineLocked(line LogLine) LogLine {
 // SetHistory gives the controller history.txt's entries and the path it saves
 // them to ("" for nowhere), puts the series that were in the Activity pane
 // back there, and starts the saver. Call it once, before the window opens.
-func (c *Controller) SetHistory(path string, entries []HistoryEntry) {
+func (c *Controller) SetHistory(path string, entries []SessionEntry) {
 	c.mu.Lock()
 	c.history = entries
 	c.histBase = copyHistory(entries)
-	c.historyPath = path
+	c.sessionPath = path
 	c.restoreLocked()
 	c.mu.Unlock()
 	if path == "" {
@@ -401,9 +401,9 @@ func (c *Controller) closeHistoryLocked() {
 
 // touchLocked returns the history's entry of url, moved to the front (added
 // when there's none) with the title, rating and time updated. The history
-// keeps historyMax entries. The caller holds c.mu.
-func (c *Controller) touchLocked(url, title string, adult bool) *HistoryEntry {
-	e := HistoryEntry{URL: url}
+// keeps sessionMax entries. The caller holds c.mu.
+func (c *Controller) touchLocked(url, title string, adult bool) *SessionEntry {
+	e := SessionEntry{URL: url}
 	for i := range c.history {
 		if c.history[i].URL == url {
 			e = c.history[i]
@@ -412,9 +412,9 @@ func (c *Controller) touchLocked(url, title string, adult bool) *HistoryEntry {
 		}
 	}
 	e.Title, e.Adult, e.When = title, adult, time.Now()
-	c.history = append([]HistoryEntry{e}, c.history...)
-	if len(c.history) > historyMax {
-		c.history = c.history[:historyMax]
+	c.history = append([]SessionEntry{e}, c.history...)
+	if len(c.history) > sessionMax {
+		c.history = c.history[:sessionMax]
 	}
 	return &c.history[0]
 }
@@ -426,10 +426,10 @@ func (c *Controller) recordGroupLocked(g *group) {
 	if g.restored || g.url == "" {
 		return
 	}
-	var chapters []HistoryChapter
+	var chapters []SessionChapter
 	for _, chap := range g.chapters {
 		label := grabber.ChapterLabel(chap) + g.releaseTags(chap)
-		chapters = append(chapters, HistoryChapter{Label: label, Done: g.done[chapKey(chap)], ID: historyID(chap)})
+		chapters = append(chapters, SessionChapter{Label: label, Done: g.done[chapKey(chap)], ID: historyID(chap)})
 	}
 	e := c.touchLocked(g.url, g.title, g.adult)
 	e.Open = true
@@ -476,7 +476,7 @@ func (c *Controller) saveHistoryNow() {
 	c.histSave.Lock()
 	defer c.histSave.Unlock()
 	c.mu.Lock()
-	path := c.historyPath
+	path := c.sessionPath
 	c.mu.Unlock()
 	if path == "" {
 		return
@@ -496,12 +496,12 @@ func (c *Controller) saveHistoryNow() {
 }
 
 // History returns a copy of the history, newest first
-func (c *Controller) History() []HistoryEntry {
+func (c *Controller) History() []SessionEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := make([]HistoryEntry, len(c.history))
+	out := make([]SessionEntry, len(c.history))
 	for i, e := range c.history {
-		e.Chapters = append([]HistoryChapter(nil), e.Chapters...)
+		e.Chapters = append([]SessionChapter(nil), e.Chapters...)
 		out[i] = e
 	}
 	return out

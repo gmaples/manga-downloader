@@ -129,8 +129,8 @@ type HistoryDTO struct {
 	Todo  int    `json:"todo"`
 }
 
-// History returns the series of history.txt, newest first
-func (a *App) History() []HistoryDTO {
+// SessionHistory returns the series of history.txt, newest first
+func (a *App) SessionHistory() []HistoryDTO {
 	out := []HistoryDTO{}
 	for _, e := range a.ctrl.History() {
 		d := HistoryDTO{Title: e.Title, URL: e.URL, Site: historySite(e.URL), Adult: e.Adult, Todo: e.Todo()}

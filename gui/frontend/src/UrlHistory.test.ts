@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { filterHistory, historyStep } from './UrlHistory';
-import type { HistoryItem } from './types';
+import type { SessionItem } from './types';
 
-const items: HistoryItem[] = [
+const items: SessionItem[] = [
   { title: 'One Piece', url: 'https://example.com/manga/one-piece', site: '', adult: false, when: 2, done: 1, todo: 0 },
   { title: 'Vinland Saga', url: 'https://other.org/vinland', site: '', adult: false, when: 1, done: 0, todo: 3 },
 ];

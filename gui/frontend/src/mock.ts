@@ -59,7 +59,7 @@ import type {
   ChapterMark,
   DeleteProgress,
   FilterChoice,
-  HistoryItem,
+  SessionItem,
   Job,
   LogLine,
   Message,
@@ -481,7 +481,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
   // the downloads started, in the order they started (see MockGroup)
   let runs: MockGroup[] = [];
   // the history pop-up's series, newest first, as history.txt keeps them
-  let history: HistoryItem[] = MOCK_HISTORY.map((h) => ({ ...h }));
+  let history: SessionItem[] = MOCK_HISTORY.map((h) => ({ ...h }));
   let lastRunID = 0;
   // the selection Download was last pressed with, by URL, as the backend's started
   const started = new Map<string, Set<number>>();
@@ -1579,7 +1579,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     async cancelGroup(id) {
       cancelRuns((g) => g.id === id);
     },
-    async history() {
+    async sessionHistory() {
       return history.map((h) => ({ ...h }));
     },
     async clearHistory() {

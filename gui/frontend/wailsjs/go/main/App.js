@@ -50,10 +50,6 @@ export function DownloadMissing() {
   return window['go']['main']['App']['DownloadMissing']();
 }
 
-export function History() {
-  return window['go']['main']['App']['History']();
-}
-
 export function Load(arg1) {
   return window['go']['main']['App']['Load'](arg1);
 }
@@ -92,6 +88,10 @@ export function SelectRange(arg1) {
 
 export function Selection() {
   return window['go']['main']['App']['Selection']();
+}
+
+export function SessionHistory() {
+  return window['go']['main']['App']['SessionHistory']();
 }
 
 export function SetAll(arg1) {

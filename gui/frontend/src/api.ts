@@ -5,7 +5,7 @@
 import * as app from '../wailsjs/go/main/App';
 import { BrowserOpenURL, ClipboardGetText, EventsOn } from '../wailsjs/runtime/runtime';
 import type { LangPref } from './i18n';
-import type { Chapter, ChapterMark, DeleteInfo, DeleteProgress, HistoryItem, LogLine, Options, State } from './types';
+import type { Chapter, ChapterMark, DeleteInfo, DeleteProgress, SessionItem, LogLine, Options, State } from './types';
 
 export type Unsubscribe = () => void;
 
@@ -67,7 +67,7 @@ export interface Api {
   /** Saves the side panel's width and the log drawer's height the user dragged them to; 0 keeps the default */
   setPaneSizes(sideWidth: number, logHeight: number): Promise<void>;
   /** The series of history.txt, newest first (the last 100) */
-  history(): Promise<HistoryItem[]>;
+  sessionHistory(): Promise<SessionItem[]>;
   /** Empties the history, and with it what the next launch shows in the Activity pane */
   clearHistory(): Promise<void>;
   /** Loads the series of restored group id with its chapters to do selected; downloads nothing */
@@ -169,7 +169,7 @@ export function createWailsApi(): Api {
     setCheckUpdates: (on) => app.SetCheckUpdates(on),
     setSimpleStart: (on) => app.SetSimpleStart(on),
     setPaneSizes: (side, log) => app.SetPaneSizes(side, log),
-    history: () => app.History(),
+    sessionHistory: () => app.SessionHistory(),
     clearHistory: () => app.ClearHistory(),
     resume: (id) => app.Resume(id),
     restart: (id, key) => app.Restart(id, key),

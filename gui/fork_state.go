@@ -42,14 +42,14 @@ type forkState struct {
 	// SetLogFile)
 	logFile *os.File
 
-	// history is history.txt's series, newest first, and historyPath where
+	// history is history.txt's series, newest first, and sessionPath where
 	// it's saved, "" for nowhere (see history.go)
-	history     []HistoryEntry
-	historyPath string
+	history     []SessionEntry
+	sessionPath string
 	// histBase is the history as history.txt had it at the load or the
 	// last save, which a save tells this copy's changes from by (see
 	// mergeHistory)
-	histBase []HistoryEntry
+	histBase []SessionEntry
 	// histSave serialises the saves of history; histKick asks the saver
 	// goroutine for one, nil when there's no saver
 	histSave sync.Mutex

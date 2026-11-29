@@ -12,7 +12,7 @@ import { shortcutLabel, isMac } from './settingsShortcut';
 import { AlertIcon, GearIcon, HistoryIcon, LinkIcon, RefreshIcon, Spinner } from './icons';
 import { URL_HISTORY_ID, UrlHistoryButton, UrlHistoryList, useUrlHistory } from './UrlHistory';
 import { Mascot, useExpression, Wordmark } from './Mascot';
-import type { FilterChoice, HistoryItem, Options, State } from './types';
+import type { FilterChoice, SessionItem, Options, State } from './types';
 
 /** What the clipboard's text means for the URL box: trimmed, or '' when there is nothing to paste */
 export function pasteValue(clipboard: string): string {
@@ -41,7 +41,7 @@ interface Props {
   onOpenHistory?: () => void;
   historyOpen?: boolean;
   /** Reads the past series for the URL box's drop-down; without it the box has none */
-  loadHistory?: () => Promise<HistoryItem[]>;
+  loadHistory?: () => Promise<SessionItem[]>;
   onClearHistory?: () => Promise<void>;
   /** The gear button, so the dialog can hand focus back to it when it closes */
   settingsRef?: Ref<HTMLButtonElement>;

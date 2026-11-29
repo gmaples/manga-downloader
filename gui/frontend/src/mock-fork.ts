@@ -1,14 +1,14 @@
 // The fork's standalone parts of the mock (see mock.ts), moved unchanged out
 // of it: none of them touches the mock's own state.
 
-import type { Chapter, HistoryItem, Job, Summary } from './types';
+import type { Chapter, SessionItem, Job, Summary } from './types';
 
 export const HOUR = 3600 * 1000;
 // a fixed time, so screenshots don't change from day to day
 export const MOCK_NOW = Date.UTC(2026, 10, 21, 18, 30);
 
 /** The history pop-up's series: one adult title among them, masked until clicked */
-export const MOCK_HISTORY: HistoryItem[] = [
+export const MOCK_HISTORY: SessionItem[] = [
   { title: 'One Piece', url: 'https://example.com/manga/one-piece', site: 'https://example.com/', adult: false, when: MOCK_NOW, done: 24, todo: 0 },
   { title: 'Vinland Saga', url: 'https://example.com/manga/vinland-saga', site: 'https://example.com/', adult: false, when: MOCK_NOW - 3 * HOUR, done: 3, todo: 4 },
   { title: 'Night Garden', url: 'https://example.com/manga/night-garden', site: 'https://example.com/', adult: true, when: MOCK_NOW - 30 * HOUR, done: 3, todo: 0 },

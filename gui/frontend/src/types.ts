@@ -207,7 +207,7 @@ export interface Cleanup {
 }
 
 /** One series of the history pop-up, newest first */
-export interface HistoryItem {
+export interface SessionItem {
   title: string;
   url: string;
   /** The site's home page; "" when the URL has none */

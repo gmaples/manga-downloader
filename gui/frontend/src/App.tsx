@@ -240,7 +240,7 @@ export function App({ api, initial }: { api: Api; initial?: State }) {
         onOpenSettings={() => setSettingsOpen(true)}
         settingsOpen={settingsOpen}
         onOpenHistory={() => setHistoryOpen(true)}
-        loadHistory={() => api.history()}
+        loadHistory={() => api.sessionHistory()}
         onClearHistory={() => api.clearHistory()}
         historyOpen={historyOpen}
         settingsRef={gear}
@@ -389,7 +389,7 @@ export function App({ api, initial }: { api: Api; initial?: State }) {
       )}
       {historyOpen && (
         <HistoryDialog
-          load={() => api.history()}
+          load={() => api.sessionHistory()}
           onClear={() => api.clearHistory()}
           onClose={() => setHistoryOpen(false)}
           onOpenURL={(url) => api.openURL(url)}

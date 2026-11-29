@@ -123,9 +123,9 @@ describe('the last session', () => {
 
   it('keeps the history until Clear empties it', async () => {
     const api = createMockApi('empty');
-    expect((await api.history()).length).toBe(3);
+    expect((await api.sessionHistory()).length).toBe(3);
     await api.clearHistory();
-    expect(await api.history()).toEqual([]);
+    expect(await api.sessionHistory()).toEqual([]);
   });
 });
 

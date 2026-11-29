@@ -8,12 +8,12 @@ import { useState, type KeyboardEvent } from 'react';
 import { useI18n } from './i18n/react';
 import { ChevronIcon } from './icons';
 import { MaskedTitle } from './Masked';
-import type { HistoryItem } from './types';
+import type { SessionItem } from './types';
 
 export const URL_HISTORY_ID = 'url-history';
 
 /** The entries whose title or URL holds query, ignoring case; all of them for "" */
-export function filterHistory(items: HistoryItem[], query: string): HistoryItem[] {
+export function filterHistory(items: SessionItem[], query: string): SessionItem[] {
   const q = query.trim().toLowerCase();
   if (q === '') return items;
   return items.filter((i) => i.title.toLowerCase().includes(q) || i.url.toLowerCase().includes(q));
@@ -42,7 +42,7 @@ export function historyStep(key: string, open: boolean, active: number, count: n
 export interface UrlHistory {
   open: boolean;
   /** The entries shown: the history filtered by what was typed since it opened */
-  shown: HistoryItem[];
+  shown: SessionItem[];
   /** The highlighted entry of shown, -1 for none */
   active: number;
   toggle: () => void;
@@ -51,17 +51,17 @@ export interface UrlHistory {
   typed: (value: string) => void;
   /** The field's keys; true when the list took the key */
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => boolean;
-  pick: (item: HistoryItem) => void;
+  pick: (item: SessionItem) => void;
   clear: () => void;
 }
 
 export function useUrlHistory(
-  load: () => Promise<HistoryItem[]>,
+  load: () => Promise<SessionItem[]>,
   onClear: () => Promise<void>,
   onPick: (url: string) => void,
 ): UrlHistory {
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<HistoryItem[]>([]);
+  const [items, setItems] = useState<SessionItem[]>([]);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(-1);
   const shown = filterHistory(items, query);
@@ -80,7 +80,7 @@ export function useUrlHistory(
     setOpen(false);
     setActive(-1);
   };
-  const pick = (item: HistoryItem) => {
+  const pick = (item: SessionItem) => {
     close();
     onPick(item.url);
   };

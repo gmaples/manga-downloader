@@ -16,10 +16,10 @@ import (
 // file has it.
 
 // copyHistory returns a deep copy of entries
-func copyHistory(entries []HistoryEntry) []HistoryEntry {
-	out := make([]HistoryEntry, len(entries))
+func copyHistory(entries []SessionEntry) []SessionEntry {
+	out := make([]SessionEntry, len(entries))
 	for i, e := range entries {
-		e.Chapters = append([]HistoryChapter(nil), e.Chapters...)
+		e.Chapters = append([]SessionChapter(nil), e.Chapters...)
 		out[i] = e
 	}
 	return out
@@ -34,10 +34,10 @@ func copyHistory(entries []HistoryEntry) []HistoryEntry {
 //     the file's differs from base (another copy changed it since);
 //   - one only the file has (another copy added it) is the file's.
 //
-// The result is newest first by When, at most historyMax entries.
-func mergeHistory(base, ours, disk []HistoryEntry) []HistoryEntry {
-	byURL := func(entries []HistoryEntry) map[string]HistoryEntry {
-		m := make(map[string]HistoryEntry, len(entries))
+// The result is newest first by When, at most sessionMax entries.
+func mergeHistory(base, ours, disk []SessionEntry) []SessionEntry {
+	byURL := func(entries []SessionEntry) map[string]SessionEntry {
+		m := make(map[string]SessionEntry, len(entries))
 		for _, e := range entries {
 			if _, dup := m[e.URL]; !dup {
 				m[e.URL] = e
@@ -46,7 +46,7 @@ func mergeHistory(base, ours, disk []HistoryEntry) []HistoryEntry {
 		return m
 	}
 	b, o, d := byURL(base), byURL(ours), byURL(disk)
-	var out []HistoryEntry
+	var out []SessionEntry
 	seen := map[string]bool{}
 	for _, e := range ours {
 		if seen[e.URL] {
@@ -74,8 +74,8 @@ func mergeHistory(base, ours, disk []HistoryEntry) []HistoryEntry {
 		out = append(out, f)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].When.After(out[j].When) })
-	if len(out) > historyMax {
-		out = out[:historyMax]
+	if len(out) > sessionMax {
+		out = out[:sessionMax]
 	}
 	return copyHistory(out)
 }
@@ -85,7 +85,7 @@ func mergeHistory(base, ours, disk []HistoryEntry) []HistoryEntry {
 // alike. Base keeps the full time of what this copy saved, the file only the
 // minute, so comparing the whole time took every series as changed by
 // another copy, and a cleared one came back at the next save.
-func sameAsSaved(a, b HistoryEntry) bool {
+func sameAsSaved(a, b SessionEntry) bool {
 	if a.When.Local().Format(historyTime) != b.When.Local().Format(historyTime) {
 		return false
 	}

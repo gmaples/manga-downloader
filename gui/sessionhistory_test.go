@@ -16,9 +16,9 @@ import (
 
 func TestHistoryRoundTrip(t *testing.T) {
 	when := time.Date(2026, 11, 21, 5, 40, 0, 0, time.Local)
-	in := []HistoryEntry{
+	in := []SessionEntry{
 		{Title: "Adult One", URL: "https://zenko.online/titles/2779", Adult: true, When: when, Open: true,
-			Chapters: []HistoryChapter{{Label: "Chapter 1", Done: true}, {Label: "Chapter 2 [uk]"}}},
+			Chapters: []SessionChapter{{Label: "Chapter 1", Done: true}, {Label: "Chapter 2 [uk]"}}},
 		{Title: "Plain", URL: "https://example.com/manga/plain", When: when},
 	}
 	text := string(formatHistory(in))
@@ -56,9 +56,9 @@ title: no url
 todo: Chapter 1
 `
 	got := parseHistory(strings.NewReader(text))
-	want := []HistoryEntry{
+	want := []SessionEntry{
 		{Title: "A", URL: "https://a.example/1", Open: true},
-		{Title: "B", URL: "https://b.example/2", Adult: true, Chapters: []HistoryChapter{{Label: "Chapter 3", Done: true}}},
+		{Title: "B", URL: "https://b.example/2", Adult: true, Chapters: []SessionChapter{{Label: "Chapter 3", Done: true}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -71,12 +71,12 @@ func TestHistoryKeepsTheLast100(t *testing.T) {
 		c.touchLocked("https://example.com/"+string(rune('a'+i%26))+strings.Repeat("x", i), "t", false)
 	}
 	h := c.History()
-	if len(h) != historyMax || h[0].URL != "https://example.com/"+string(rune('a'+104%26))+strings.Repeat("x", 104) {
+	if len(h) != sessionMax || h[0].URL != "https://example.com/"+string(rune('a'+104%26))+strings.Repeat("x", 104) {
 		t.Fatalf("%d entries, first %q", len(h), h[0].URL)
 	}
 	// touching an entry moves it to the front instead of adding another
 	c.touchLocked(h[50].URL, "t", false)
-	if h2 := c.History(); len(h2) != historyMax || h2[0].URL != h[50].URL {
+	if h2 := c.History(); len(h2) != sessionMax || h2[0].URL != h[50].URL {
 		t.Errorf("touch didn't move the entry to the front")
 	}
 }
@@ -99,7 +99,7 @@ func TestHistoryRecordsDoneAndTodo(t *testing.T) {
 	waitFinished(t, c)
 
 	h := c.History()
-	want := []HistoryChapter{
+	want := []SessionChapter{
 		{Label: "Chapter 1", Done: true},
 		{Label: "Chapter 2", ID: "2 | Chapter 2 | |"},
 		{Label: "Chapter 3", Done: true},
@@ -121,9 +121,9 @@ func TestHistoryRecordsDoneAndTodo(t *testing.T) {
 func TestRestoredGroupResumesItsTodo(t *testing.T) {
 	c, _, _ := newTestController(t, false, nil, chapters(4, 1)...)
 	url := "https://example.com/manga/test"
-	c.SetHistory("", []HistoryEntry{
-		{Title: "Test Series", URL: url, Open: true, Chapters: []HistoryChapter{{Label: "Chapter 1", Done: true}, {Label: "Chapter 2"}, {Label: "Chapter 4"}}},
-		{Title: "Closed", URL: "https://example.com/manga/closed", Chapters: []HistoryChapter{{Label: "Chapter 1"}}},
+	c.SetHistory("", []SessionEntry{
+		{Title: "Test Series", URL: url, Open: true, Chapters: []SessionChapter{{Label: "Chapter 1", Done: true}, {Label: "Chapter 2"}, {Label: "Chapter 4"}}},
+		{Title: "Closed", URL: "https://example.com/manga/closed", Chapters: []SessionChapter{{Label: "Chapter 1"}}},
 	})
 	groups := c.Groups()
 	if len(groups) != 1 || !groups[0].Restored || groups[0].URL != url || groups[0].Running {
@@ -164,7 +164,7 @@ func TestRestoredGroupResumesItsTodo(t *testing.T) {
 		t.Errorf("groups after Download = %+v", groups)
 	}
 	h := c.History()
-	want := []HistoryChapter{{Label: "Chapter 1", Done: true}, {Label: "Chapter 2", Done: true}, {Label: "Chapter 4", Done: true}}
+	want := []SessionChapter{{Label: "Chapter 1", Done: true}, {Label: "Chapter 2", Done: true}, {Label: "Chapter 4", Done: true}}
 	if !reflect.DeepEqual(h[0].Chapters, want) {
 		t.Errorf("chapters = %+v", h[0].Chapters)
 	}
@@ -173,7 +173,7 @@ func TestRestoredGroupResumesItsTodo(t *testing.T) {
 func TestClearClosesTheRestoredSeries(t *testing.T) {
 	c := NewController(&grabber.Settings{}, nil)
 	c.closeBrowser = func() {}
-	c.SetHistory("", []HistoryEntry{{Title: "A", URL: "https://a.example/1", Open: true, Chapters: []HistoryChapter{{Label: "Chapter 1"}}}})
+	c.SetHistory("", []SessionEntry{{Title: "A", URL: "https://a.example/1", Open: true, Chapters: []SessionChapter{{Label: "Chapter 1"}}}})
 	if err := c.Clear(); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestSixteenPlusIsNotMasked(t *testing.T) {
 
 // a todo line keeps its id on the line under it; a done line has none
 func TestHistoryRoundTripWithIDs(t *testing.T) {
-	in := []HistoryEntry{{Title: "T", URL: "https://example.com/manga/t", Open: true, Chapters: []HistoryChapter{
+	in := []SessionEntry{{Title: "T", URL: "https://example.com/manga/t", Open: true, Chapters: []SessionChapter{
 		{Label: "Chapter 1", Done: true},
 		{Label: "Chapter 2 Old name", ID: "id:abc"},
 		{Label: "Chapter 3", ID: "3 | Chapter 3 | |"},
@@ -265,7 +265,7 @@ todo-id: id:2
 todo-id: a second one
 `
 	got := parseHistory(strings.NewReader(text))
-	want := []HistoryChapter{{Label: "Chapter 1", Done: true}, {Label: "Chapter 2", ID: "id:2"}}
+	want := []SessionChapter{{Label: "Chapter 1", Done: true}, {Label: "Chapter 2", ID: "id:2"}}
 	if len(got) != 1 || !reflect.DeepEqual(got[0].Chapters, want) {
 		t.Errorf("got %+v, want chapters %+v", got, want)
 	}
@@ -274,10 +274,10 @@ todo-id: a second one
 // the merge finds a chapter by its id, whatever its label is now, and gives
 // an old file's chapter the id the download knows
 func TestAddChaptersMatchesByID(t *testing.T) {
-	e := HistoryEntry{Chapters: []HistoryChapter{{Label: "Chapter 12 Old name", ID: "id:12"}, {Label: "Chapter 13"}}}
-	e.addChapters([]HistoryChapter{{Label: "Chapter 12 New name", Done: true, ID: "id:12"}, {Label: "Chapter 13", ID: "id:13"}})
+	e := SessionEntry{Chapters: []SessionChapter{{Label: "Chapter 12 Old name", ID: "id:12"}, {Label: "Chapter 13"}}}
+	e.addChapters([]SessionChapter{{Label: "Chapter 12 New name", Done: true, ID: "id:12"}, {Label: "Chapter 13", ID: "id:13"}})
 	// a done chapter keeps no id, as the file has none for it
-	want := []HistoryChapter{{Label: "Chapter 12 Old name", Done: true}, {Label: "Chapter 13", ID: "id:13"}}
+	want := []SessionChapter{{Label: "Chapter 12 Old name", Done: true}, {Label: "Chapter 13", ID: "id:13"}}
 	if !reflect.DeepEqual(e.Chapters, want) {
 		t.Errorf("got %+v\nwant %+v", e.Chapters, want)
 	}
@@ -287,7 +287,7 @@ func TestAddChaptersMatchesByID(t *testing.T) {
 // Resume selects it, and so does Restart
 func TestResumeFindsARenamedChapterByID(t *testing.T) {
 	url := "https://example.com/manga/test"
-	history := []HistoryEntry{{Title: "Test Series", URL: url, Open: true, Chapters: []HistoryChapter{
+	history := []SessionEntry{{Title: "Test Series", URL: url, Open: true, Chapters: []SessionChapter{
 		{Label: "Chapter 11", Done: true},
 		{Label: "Chapter 12 Old name", ID: "id:abc"},
 	}}}
@@ -353,7 +353,7 @@ func TestClearHistoryAfterADownloadSticks(t *testing.T) {
 // take the to-do ones, each by its own id, and leave the done one alone
 func TestResumeTellsSameTitlesApartByID(t *testing.T) {
 	url := "https://example.com/manga/test"
-	history := []HistoryEntry{{Title: "Test Series", URL: url, Open: true, Chapters: []HistoryChapter{
+	history := []SessionEntry{{Title: "Test Series", URL: url, Open: true, Chapters: []SessionChapter{
 		{Label: "Special", Done: true},
 		{Label: "Special", ID: "id:two"},
 		{Label: "Special", ID: "id:three"},
@@ -390,7 +390,7 @@ func TestResumeTellsSameTitlesApartByID(t *testing.T) {
 // label, as before history.txt kept ids
 func TestResumeFallsBackToTheLabelOfAVanishedID(t *testing.T) {
 	url := "https://example.com/manga/test"
-	history := []HistoryEntry{{Title: "Test Series", URL: url, Open: true, Chapters: []HistoryChapter{
+	history := []SessionEntry{{Title: "Test Series", URL: url, Open: true, Chapters: []SessionChapter{
 		{Label: "Chapter 1", Done: true},
 		{Label: "Chapter 2", ID: "id:gone"},
 	}}}
