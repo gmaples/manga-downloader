@@ -703,23 +703,9 @@ func (c *Controller) listingFor(url string, s *grabber.Settings, reuse grabber.S
 	if site != nil {
 		setSiteSettings(site, s)
 	} else {
-		var siteErrs []error
-		site, siteErrs = c.identify(url, s)
-		// what was tried on an unknown site is the load's error, not a check
-		var unknown *grabber.NotRecognisedError
-		for _, err := range siteErrs {
-			if errors.As(err, &unknown) {
-				continue
-			}
-			c.addMsg(LogWarn, msg("log.siteCheck", map[string]any{"reason": err.Error()}))
-		}
-		if site == nil {
-			// the checks' errors stay under the message, for Controller.VPNHint
-			checks := errors.Join(siteErrs...)
-			if unknown != nil {
-				return nil, nil, uiErr("errors.siteUnknownTried", map[string]any{"reason": unknown.Detail()}, checks)
-			}
-			return nil, nil, uiErr("errors.siteUnknown", nil, checks)
+		var err error
+		if site, err = c.identifySite(url, s); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -732,6 +718,30 @@ func (c *Controller) listingFor(url string, s *grabber.Settings, reuse grabber.S
 	c.mu.Unlock()
 
 	return listing, site, nil
+}
+
+// identifySite finds the site of url, logging the checks that failed; a URL
+// no site takes is an error saying what was tried
+func (c *Controller) identifySite(url string, s *grabber.Settings) (grabber.Site, error) {
+	site, siteErrs := c.identify(url, s)
+	// what was tried on an unknown site is the load's error, not a check
+	var unknown *grabber.NotRecognisedError
+	for _, err := range siteErrs {
+		if errors.As(err, &unknown) {
+			continue
+		}
+		c.addMsg(LogWarn, msg("log.siteCheck", map[string]any{"reason": err.Error()}))
+	}
+	if site == nil {
+		// the checks' errors stay under the message, for Controller.VPNHint
+		checks := errors.Join(siteErrs...)
+		if unknown != nil {
+			return nil, uiErr("errors.siteUnknownTried", map[string]any{"reason": unknown.Detail()}, checks)
+		}
+		return nil, uiErr("errors.siteUnknown", nil, checks)
+	}
+
+	return site, nil
 }
 
 // setSiteSettings points a site at the settings it reads from, as the
@@ -1461,54 +1471,30 @@ func (c *Controller) Start() error {
 		rows = len(groups) + len(loose)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	g := newGroup()
-	c.lastID++
-	g.id = c.lastID
-	g.title = c.series.Title
-	g.url = c.url
-	g.site = c.series.Site
-	g.cancel = cancel
-	g.stop = ctx.Done()
-	g.running = true
-	g.hasDuplicates, g.hasGroupDuplicates = c.hasDuplicates, c.hasGroupDuplicates
-	g.rng = bundleRange(numbers, selected)
-	g.runinfo = RunInfo{Chapters: len(chapters), Bundle: c.settings.Bundle, Volumes: volumes, Parts: parts, Rows: rows}
 	// the group takes the settings as they are, and the window goes on with a
 	// copy. The site, which no other running group uses (see above), reads them.
 	settings := c.settings
-	g.settings = settings
 	c.settings = new(grabber.Settings)
 	*c.settings = *settings
-	setSiteSettings(g.site, settings)
-	if settings.Bundle {
-		g.bundle = &Job{}
-		g.bundle.setTitle(msg("job.title.bundle", map[string]any{"range": g.rng}))
-		g.bundle.setStatus(msg("job.phase.gathering", nil))
-		g.jobs = append(g.jobs, g.bundle)
-	}
-	c.groups = append(c.groups, g)
 	series := c.series.WithSettings(settings)
 	if outDir != settings.OutputDir {
 		// a copy that saves there, so the picked folder stays the option
 		series = series.WithOutputDir(outDir)
 	}
-	rng := g.rng
-	g.series, g.skip = series, skip
-	g.siteKey = ratelimit.SiteKey(g.site.BaseUrl())
-	if g.siteKey == "" {
-		g.siteKey = ratelimit.SiteKey(g.url)
-	}
-	for _, chap := range chapters {
-		g.keys[chapKey(chap)] = true
-	}
-	g.adult = c.adult
-	g.chapters = append(g.chapters, chapters...)
-	c.dropRestoredLocked(g.url)
-	c.recordGroupLocked(g)
-	c.kickHistory()
+	g, ctx := c.newRunGroupLocked(groupStart{
+		url:                c.url,
+		series:             series,
+		settings:           settings,
+		chapters:           chapters,
+		skip:               skip,
+		rng:                bundleRange(numbers, selected),
+		runinfo:            RunInfo{Chapters: len(chapters), Bundle: settings.Bundle, Volumes: volumes, Parts: parts, Rows: rows},
+		hasDuplicates:      c.hasDuplicates,
+		hasGroupDuplicates: c.hasGroupDuplicates,
+		adult:              c.adult,
+	})
 	c.rememberStartLocked()
-	c.appendMsgLocked(LogInfo, msg("log.downloading", map[string]any{"count": len(chapters), "title": series.Title}))
+	rng := g.rng
 	loadRelease := c.loadRelease
 	c.loadRelease = nil
 	c.mu.Unlock()
@@ -1529,6 +1515,65 @@ func (c *Controller) Start() error {
 		c.run(ctx, g, series, chapters, skip, rng)
 	}()
 	return nil
+}
+
+// groupStart is what a new group downloads: its series, with the group's
+// settings and folder, the chapters of its first pass and how they're packed
+type groupStart struct {
+	url      string
+	series   *core.Series
+	settings *grabber.Settings
+	chapters grabber.Filterables
+	skip     []ranges.Range
+	rng      string
+	runinfo  RunInfo
+	// hasDuplicates and hasGroupDuplicates are the listing's, for the
+	// release labels, and adult is set when the site rates the series 18+
+	hasDuplicates, hasGroupDuplicates, adult bool
+}
+
+// newRunGroupLocked adds a running group for p and records it, for Start and
+// the library's updates; the caller runs it (see run) with the context
+// returned, which cancelling the group cancels. The caller holds c.mu.
+func (c *Controller) newRunGroupLocked(p groupStart) (*group, context.Context) {
+	ctx, cancel := context.WithCancel(context.Background())
+	g := newGroup()
+	c.lastID++
+	g.id = c.lastID
+	g.title = p.series.Title
+	g.url = p.url
+	g.site = p.series.Site
+	g.cancel = cancel
+	g.stop = ctx.Done()
+	g.running = true
+	g.hasDuplicates, g.hasGroupDuplicates = p.hasDuplicates, p.hasGroupDuplicates
+	g.rng = p.rng
+	g.runinfo = p.runinfo
+	g.settings = p.settings
+	setSiteSettings(g.site, p.settings)
+	if p.settings.Bundle {
+		g.bundle = &Job{}
+		g.bundle.setTitle(msg("job.title.bundle", map[string]any{"range": g.rng}))
+		g.bundle.setStatus(msg("job.phase.gathering", nil))
+		g.jobs = append(g.jobs, g.bundle)
+	}
+	c.groups = append(c.groups, g)
+	g.series, g.skip = p.series, p.skip
+	g.siteKey = ratelimit.SiteKey(g.site.BaseUrl())
+	if g.siteKey == "" {
+		g.siteKey = ratelimit.SiteKey(g.url)
+	}
+	for _, chap := range p.chapters {
+		g.keys[chapKey(chap)] = true
+	}
+	g.adult = p.adult
+	g.chapters = append(g.chapters, p.chapters...)
+	c.dropRestoredLocked(g.url)
+	c.recordGroupLocked(g)
+	c.kickHistory()
+	c.appendMsgLocked(LogInfo, msg("log.downloading", map[string]any{"count": len(p.chapters), "title": p.series.Title}))
+
+	return g, ctx
 }
 
 // run is the download goroutine of group g. It downloads chapters, then each
@@ -1603,10 +1648,11 @@ func (c *Controller) run(ctx context.Context, g *group, series *core.Series, cha
 	}
 }
 
-// Cancel stops every running group from starting new chapters. Chapters
-// already in flight finish. It's a no-op when nothing runs or every group was
-// cancelled already.
+// Cancel stops every running group from starting new chapters, and the
+// library's updates from starting another series. Chapters already in flight
+// finish. It's a no-op when nothing runs or every group was cancelled already.
 func (c *Controller) Cancel() {
+	c.StopLibrary()
 	c.cancelGroups(func(*group) bool { return true })
 }
 

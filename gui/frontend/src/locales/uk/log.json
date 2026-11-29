@@ -94,5 +94,13 @@
   "correlating_few": "пошук дублікатів серед {{count}} файлів у папці",
   "correlating_many": "пошук дублікатів серед {{count}} файлів у папці",
   "correlating_other": "пошук дублікатів серед {{count}} файлу в папці",
-  "compared": "пошук дублікатів: порівняно файлів однакового розміру {{done}} з {{total}}"
+  "compared": "пошук дублікатів: порівняно файлів однакового розміру {{done}} з {{total}}",
+  "libraryQueued_one": "бібліотека: {{count}} серію буде оновлено",
+  "libraryQueued_few": "бібліотека: {{count}} серії буде оновлено",
+  "libraryQueued_many": "бібліотека: {{count}} серій буде оновлено",
+  "libraryQueued_other": "бібліотека: {{count}} серії буде оновлено",
+  "libraryUpdated": "бібліотека: {{title}} оновлено: збережено {{saved}}, уже було {{existing}}, не вдалося {{failed}}",
+  "libraryFailed": "бібліотека: {{url}} не вдалося: {{reason}}",
+  "libraryLanguageWritten": "мову теки {{title}} визначено як {{language}} і записано в {{path}}",
+  "libraryLanguageNotWritten": "мова теки {{title}} — {{language}}, але записати її в {{path}} не вдалося: {{reason}}"
 }

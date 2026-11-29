@@ -288,6 +288,8 @@ export interface State {
   destination: string;
   /** The dedupe's open "delete for good?" question, null when none */
   permanent?: PermanentAsk | null;
+  /** The library's updates, for the Library tab; absent where there's no library */
+  library?: LibraryStatus;
   prefs: Prefs;
 }
 
@@ -373,4 +375,53 @@ export interface HistoryItem {
   date: string;
   /** Fork: the site rates it 18+ (history.txt says so), masked until clicked; see maskHistory */
   adult?: boolean;
+}
+
+/** The library's updates as they are; gen changes whenever they do, for the tab to read itself again */
+export interface LibraryStatus {
+  running: boolean;
+  /** The series updating and waiting */
+  queued: number;
+  gen: number;
+}
+
+/** series.yaml, read again on every call (see App.Library) */
+export interface Library {
+  /** The file next to gui.json; "" when there's no settings folder */
+  path: string;
+  exists: boolean;
+  /** Why the file doesn't read; "" when it does */
+  error: string;
+  /** Where an entry that names no folder saves: the defaults' output-dir, else Manga Downloader in the output folder */
+  outputDir: string;
+  entries: LibraryEntry[];
+  /** The keys an entry takes */
+  keys: string[];
+  running: boolean;
+}
+
+export interface LibraryEntry {
+  url: string;
+  /** From its last update or the URL box's history; "" when neither has it */
+  title: string;
+  line: number;
+  /** The entry's own keys, as written */
+  options: Record<string, string>;
+  folder: string;
+  /** Why its settings don't work; "" when they do */
+  problem: string;
+  state: '' | 'queued' | 'updating';
+  /** Its last update this session, null before one */
+  result: LibraryResult | null;
+}
+
+export interface LibraryResult {
+  saved: number;
+  existing: number;
+  failed: number;
+  locked: number;
+  cancelled: boolean;
+  /** Why it couldn't be updated at all; "" when it could */
+  error: string;
+  errorMsg?: Message;
 }

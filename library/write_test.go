@@ -145,7 +145,7 @@ func TestWriteFolderLanguageRefusesWhatItCantWriteSafely(t *testing.T) {
 	// back catches
 	dash := "series:\n  - url: https://a\n  -\n    url: https://b\n"
 	path = writeLibrary(t, dash)
-	if _, err := WriteFolderLanguage(path, "https://a", "en"); err == nil || !strings.Contains(err.Error(), "change more than that key") {
+	if _, err := WriteFolderLanguage(path, "https://a", "en"); err == nil || !strings.Contains(err.Error(), "change more than that") {
 		t.Errorf("lone dash: %v, want the read-back error", err)
 	}
 	if got := readText(t, path); got != dash {

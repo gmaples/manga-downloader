@@ -27,6 +27,20 @@ export function DownloadMissing():Promise<void>;
 
 export function History():Promise<Array<main.HistoryEntry>>;
 
+export function Library():Promise<main.LibraryDTO>;
+
+export function LibraryAdd():Promise<void>;
+
+export function LibraryRemove(arg1:string):Promise<void>;
+
+export function LibrarySet(arg1:string,arg2:Record<string, string>):Promise<void>;
+
+export function LibraryShowFile():Promise<void>;
+
+export function LibraryStop():Promise<void>;
+
+export function LibraryUpdate(arg1:Array<string>):Promise<void>;
+
 export function Load(arg1:string):Promise<void>;
 
 export function Log():Promise<Array<main.LogDTO>>;

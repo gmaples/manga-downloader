@@ -35,5 +35,9 @@
   "noChapterDownloaded": "no se pudo descargar ningún capítulo",
   "noSuchGroup": "esa descarga ya no está en la lista",
   "nothingToRestart": "no queda nada por reiniciar en esa descarga",
-  "nothingMissing": "todos los capítulos de esta serie están guardados o en camino"
+  "nothingMissing": "todos los capítulos de esta serie están guardados o en camino",
+  "libraryGone": "{{url}} ya no está en la biblioteca",
+  "libraryBusy": "{{title}} ya se está descargando",
+  "libraryNoFolder": "no hay carpeta de ajustes donde guardar la biblioteca",
+  "libraryEmpty": "la biblioteca no tiene ninguna serie"
 }

@@ -35,5 +35,9 @@
   "noChapterDownloaded": "どの話もダウンロードできませんでした",
   "noSuchGroup": "そのダウンロードは一覧にありません",
   "nothingToRestart": "そのダウンロードに再開するものはありません",
-  "nothingMissing": "この作品の話はすべて保存済みか、ダウンロード中です"
+  "nothingMissing": "この作品の話はすべて保存済みか、ダウンロード中です",
+  "libraryGone": "{{url}}はもうライブラリにありません",
+  "libraryBusy": "{{title}}はすでにダウンロード中です",
+  "libraryNoFolder": "ライブラリを保存する設定フォルダがありません",
+  "libraryEmpty": "ライブラリに作品がありません"
 }

@@ -31,31 +31,13 @@ type LibraryUpdate struct {
 
 // UpdateLibrary downloads what's missing of the series for the library:
 // every chapter listed, the locked ones left out, with the settings it was
-// opened with (the entry's, see library.File.Settings). With series folders
-// on and no folder language given, the folder language is guessed once
-// (GuessFolderLanguage) and passed to write, which writes it into the
-// entry; a failed write is reported in WriteErr and the run goes on with the
-// guess. skip is the settings' --skip-pages, from Validate.
+// opened with (the entry's, see library.File.Settings), after PrepareLibrary.
+// skip is the settings' --skip-pages, from Validate.
 func (s *Series) UpdateLibrary(ctx context.Context, skip []ranges.Range, write func(lang string) error, ev Events) (LibraryUpdate, error) {
-	var u LibraryUpdate
 	if ev == nil {
 		ev = NoEvents{}
 	}
-	chapters, locked := SplitLocked(s.Chapters)
-	u.Locked = len(locked)
-	if s.settings.SeriesFolder && s.settings.FolderLanguage == "" {
-		u.FolderLanguage, u.Guessed = s.GuessFolderLanguage(chapters), true
-		if write != nil {
-			u.WriteErr = write(u.FolderLanguage)
-		}
-		// a copy, so the settings the caller passed keep what the file says
-		settings := *s.settings
-		settings.FolderLanguage = u.FolderLanguage
-		s = s.WithSettings(&settings)
-	} else {
-		u.FolderLanguage = s.settings.FolderLanguage
-	}
-	u.Dir = s.Dir()
+	s, chapters, u := s.PrepareLibrary(write)
 	if len(chapters) == 0 {
 		return u, nil
 	}
@@ -78,6 +60,34 @@ func (s *Series) UpdateLibrary(ctx context.Context, skip []ranges.Range, write f
 	}
 
 	return u, err
+}
+
+// PrepareLibrary is the start of a library update, before anything is
+// downloaded: the chapters to download (every chapter listed, the locked
+// ones left out) and the series to download them with. With series folders
+// on and no folder language given, the folder language is guessed once
+// (GuessFolderLanguage) and passed to write, which writes it into the entry;
+// a failed write is reported in WriteErr and the series goes on with the
+// guess. The series returned has its own copy of the settings, so the
+// settings s was opened with keep what the file says.
+func (s *Series) PrepareLibrary(write func(lang string) error) (*Series, grabber.Filterables, LibraryUpdate) {
+	var u LibraryUpdate
+	chapters, locked := SplitLocked(s.Chapters)
+	u.Locked = len(locked)
+	if s.settings.SeriesFolder && s.settings.FolderLanguage == "" {
+		u.FolderLanguage, u.Guessed = s.GuessFolderLanguage(chapters), true
+		if write != nil {
+			u.WriteErr = write(u.FolderLanguage)
+		}
+		settings := *s.settings
+		settings.FolderLanguage = u.FolderLanguage
+		s = s.WithSettings(&settings)
+	} else {
+		u.FolderLanguage = s.settings.FolderLanguage
+	}
+	u.Dir = s.Dir()
+
+	return s, chapters, u
 }
 
 // libraryCounter passes every event on and counts the files saved, the ones

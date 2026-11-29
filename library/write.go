@@ -7,78 +7,236 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/elboletaire/manga-downloader/grabber"
 )
 
+// The writes below change the file as text, a line at a time, so comments,
+// order, spacing and line endings stay as they were. Each one reads the file
+// again first, so edits made since it was read are kept, and reads the new
+// text back before it replaces the old file: it must hold exactly the old
+// one plus the change, or nothing is written.
+
 // WriteFolderLanguage writes folder-language: lang into the entry of url in
-// the library at path, the one change the program makes to the file. The
-// file is read again first, so edits made since it was read are kept, and
-// the line is added as text below the entry's last key: comments, order,
-// spacing and line endings stay as they were. An entry that has a
-// folder-language by now keeps it, and nothing is written (false). The new
-// file is read back before it replaces the old one, and must hold exactly
-// the old one plus that key.
+// the library at path, the one change a library run makes to the file. The
+// line is added below the entry's last key. An entry that has a
+// folder-language by now keeps it, and nothing is written (false).
 func WriteFolderLanguage(path, url, lang string) (bool, error) {
-	data, err := os.ReadFile(path)
+	data, before, at, err := readEntry(path, url)
 	if err != nil {
 		return false, err
-	}
-	before, err := Parse(data)
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", path, err)
-	}
-	at := -1
-	for i, e := range before.Series {
-		if e.URL == url {
-			at = i
-			break
-		}
-	}
-	if at < 0 {
-		return false, fmt.Errorf("%s: no entry has the url %s any more", path, url)
 	}
 	if before.Series[at].FolderLanguage() != "" {
 		return false, nil
 	}
-
-	out, err := insertKey(data, at, KeyFolderLanguage, lang)
+	l, err := parseLayout(data)
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", path, err)
 	}
-	after, err := Parse(out)
-	if err != nil {
-		return false, fmt.Errorf("%s: adding %s would break the file (%v), so it's left as it is", path, KeyFolderLanguage, err)
+	if err := l.insertKeys(at, map[string]string{KeyFolderLanguage: lang}); err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
 	}
-	want := *before
-	want.Path = ""
-	want.Series = append([]Entry(nil), before.Series...)
-	added := Options{}
-	for k, v := range before.Series[at].Options {
-		added[k] = v
-	}
-	added[KeyFolderLanguage] = Value{Text: lang}
-	want.Series[at].Options = added
-	if !sameFile(&want, after) {
-		return false, fmt.Errorf("%s: adding %s would change more than that key, so it's left as it is", path, KeyFolderLanguage)
-	}
-
-	info, err := os.Stat(path)
-	if err != nil {
-		return false, err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, out, info.Mode().Perm()); err != nil {
-		return false, err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	want := copyFile(before)
+	want.Series[at].Options = withText(before.Series[at].Options, map[string]string{KeyFolderLanguage: lang}, nil)
+	if err := commit(path, l.text(), want, "adding "+KeyFolderLanguage); err != nil {
 		return false, err
 	}
 
 	return true, nil
+}
+
+// AddEntry adds an entry for url with opts (keys as the file writes them, url
+// left out) at the end of the series list of the library at path, making the
+// file when there's none. An url that already has an entry is an error.
+func AddEntry(path, url string, opts map[string]string) error {
+	url = strings.TrimSpace(url)
+	if url == "" {
+		return errors.New("an entry needs an url")
+	}
+	if err := checkOptions(opts); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		data = nil
+	} else if err != nil {
+		return err
+	}
+	before, err := Parse(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	for _, e := range before.Series {
+		if e.URL == url {
+			return fmt.Errorf("%s is in the library already (line %d)", url, e.Line)
+		}
+	}
+	l, err := parseLayout(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if err := l.appendEntry(url, opts); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	want := copyFile(before)
+	want.Series = append(want.Series, Entry{URL: url, Options: withText(nil, opts, nil)})
+	if data == nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return err
+		}
+	}
+
+	return commit(path, l.text(), want, "adding "+url)
+}
+
+// SetEntry makes opts the options of the entry of url in the library at
+// path: a key opts leaves out is taken out, a changed value is written in
+// place (its comment kept), and a new key goes below the entry's last key.
+// A key with an empty value counts as left out.
+func SetEntry(path, url string, opts map[string]string) error {
+	if err := checkOptions(opts); err != nil {
+		return err
+	}
+	data, before, at, err := readEntry(path, url)
+	if err != nil {
+		return err
+	}
+	l, err := parseLayout(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if err := l.setKeys(at, opts); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	want := copyFile(before)
+	want.Series[at].Options = withText(nil, opts, nil)
+
+	return commit(path, l.text(), want, "changing "+url)
+}
+
+// RemoveEntry takes the entry of url out of the library at path: its lines,
+// from its dash to its last key. The comments and blank lines around it stay.
+func RemoveEntry(path, url string) error {
+	data, before, at, err := readEntry(path, url)
+	if err != nil {
+		return err
+	}
+	l, err := parseLayout(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	if err := l.removeEntry(at); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	want := copyFile(before)
+	want.Series = append(want.Series[:at:at], before.Series[at+1:]...)
+
+	return commit(path, l.text(), want, "removing "+url)
+}
+
+// readEntry reads the library at path and finds the entry of url
+func readEntry(path, url string) ([]byte, *File, int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	f, err := Parse(data)
+	if err != nil {
+		return nil, nil, 0, fmt.Errorf("%s: %w", path, err)
+	}
+	for i, e := range f.Series {
+		if e.URL == url {
+			return data, f, i, nil
+		}
+	}
+
+	return nil, nil, 0, fmt.Errorf("%s: no entry has the url %s any more", path, url)
+}
+
+// checkOptions refuses a key the file doesn't take, or a value its key
+// doesn't, before anything is written
+func checkOptions(opts map[string]string) error {
+	for k, v := range opts {
+		set, ok := keys[k]
+		if !ok {
+			return fmt.Errorf("unknown key %q", k)
+		}
+		if v == "" {
+			continue
+		}
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("%s must be on one line", k)
+		}
+		if err := set(&grabber.Settings{}, v); err != nil {
+			return fmt.Errorf("%s: %w", k, err)
+		}
+	}
+
+	return nil
+}
+
+// copyFile is f with its own entries, to change without changing f
+func copyFile(f *File) *File {
+	c := *f
+	c.Path = ""
+	c.Series = append([]Entry(nil), f.Series...)
+
+	return &c
+}
+
+// withText is opts with set's keys set and drop's taken out, an empty value
+// counting as taken out
+func withText(opts Options, set map[string]string, drop []string) Options {
+	out := Options{}
+	for k, v := range opts {
+		out[k] = v
+	}
+	for k, v := range set {
+		if v == "" {
+			delete(out, k)
+			continue
+		}
+		out[k] = Value{Text: v}
+	}
+	for _, k := range drop {
+		delete(out, k)
+	}
+
+	return out
+}
+
+// commit reads out back and, when it holds exactly want, writes it over the
+// file at path through a temporary file, keeping the file's mode
+func commit(path string, out []byte, want *File, what string) error {
+	after, err := Parse(out)
+	if err != nil {
+		return fmt.Errorf("%s: %s would break the file (%v), so it's left as it is", path, what, err)
+	}
+	if !sameFile(want, after) {
+		return fmt.Errorf("%s: %s would change more than that, so it's left as it is", path, what)
+	}
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, out, mode); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+
+	return nil
 }
 
 // sameFile reports whether a and b hold the same defaults and entries, lines
@@ -103,69 +261,294 @@ func sameFile(a, b *File) bool {
 	return true
 }
 
-// insertKey adds the line "key: value" to the at-th entry of the series list
-// in data, indented like the entry's keys, below its last key and above the
-// blank lines and comments that follow it
-func insertKey(data []byte, at int, key, value string) ([]byte, error) {
+// scalar is v as a value the file reads back as v: as it is when it's plain,
+// else quoted
+func scalar(v string) string {
+	var doc yaml.Node
+	if v == strings.TrimSpace(v) && yaml.Unmarshal([]byte("k: "+v+"\n"), &doc) == nil &&
+		len(doc.Content) == 1 && len(doc.Content[0].Content) == 2 {
+		n := doc.Content[0].Content[1]
+		if n.Kind == yaml.ScalarNode && n.Value == v && n.Style == 0 && n.LineComment == "" {
+			return v
+		}
+	}
+	b, _ := yaml.Marshal(v)
+
+	return strings.TrimSuffix(string(b), "\n")
+}
+
+// layout is a library's text by lines, with where its series list is
+type layout struct {
+	// lines keep their line endings; nl is the file's
+	lines []string
+	nl    string
+	// key is the series key, list its value, nil when the file has none;
+	// next is the line of the top-level key after series, 0 for none
+	key, list *yaml.Node
+	next      int
+}
+
+func parseLayout(data []byte) (*layout, error) {
+	l := &layout{nl: "\n"}
+	if bytes.Contains(data, []byte("\r\n")) {
+		l.nl = "\r\n"
+	}
+	l.lines = strings.SplitAfter(string(data), "\n")
+	if l.lines[len(l.lines)-1] == "" {
+		l.lines = l.lines[:len(l.lines)-1]
+	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, err
 	}
+	if len(doc.Content) == 0 {
+		return l, nil
+	}
 	root := doc.Content[0]
-	var list *yaml.Node
-	next := 0 // the line of the top-level key after series, 0 for none
 	for i := 0; i+1 < len(root.Content); i += 2 {
-		if list != nil && next == 0 {
-			next = root.Content[i].Line
+		if l.list != nil && l.next == 0 {
+			l.next = root.Content[i].Line
 		}
 		if root.Content[i].Value == "series" {
-			list = root.Content[i+1]
+			l.key, l.list = root.Content[i], root.Content[i+1]
 		}
 	}
-	if list == nil || at >= len(list.Content) {
+
+	return l, nil
+}
+
+func (l *layout) text() []byte { return []byte(strings.Join(l.lines, "")) }
+
+// entry is the at-th entry's mapping, written as lines
+func (l *layout) entry(at int, what string) (*yaml.Node, error) {
+	if l.list == nil || l.list.Kind != yaml.SequenceNode || at >= len(l.list.Content) {
 		return nil, errors.New("the entry isn't in the series list")
 	}
-	m := list.Content[at]
+	m := l.list.Content[at]
 	if m.Style&yaml.FlowStyle != 0 || len(m.Content) == 0 {
-		return nil, fmt.Errorf("line %d: the entry is written on one line ({…}); write it as \"- url: …\" lines to let %s be added", m.Line, key)
+		return nil, fmt.Errorf("line %d: the entry is written on one line ({…}); write it as \"- url: …\" lines to let %s", m.Line, what)
 	}
-	indent := m.Content[0].Column - 1
+
+	return m, nil
+}
+
+// end is the number of lines up to the at-th entry's last key: the entry
+// ends before the next entry, or the next top-level key, or the end of the
+// file, and the blank lines and comments just above that belong to what
+// follows
+func (l *layout) end(at int, m *yaml.Node) int {
 	last := 0
 	for _, n := range m.Content {
 		last = max(last, n.Line)
 	}
-
-	nl := "\n"
-	if bytes.Contains(data, []byte("\r\n")) {
-		nl = "\r\n"
-	}
-	lines := strings.SplitAfter(string(data), "\n")
-	if lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	// the entry ends before the next entry, or the next top-level key, or the
-	// end of the file; the blank lines and comments just above that belong to
-	// what follows
-	end := len(lines)
-	if at+1 < len(list.Content) {
-		end = list.Content[at+1].Line - 1
-	} else if next > 0 {
-		end = next - 1
+	end := len(l.lines)
+	if at+1 < len(l.list.Content) {
+		end = l.list.Content[at+1].Line - 1
+	} else if l.next > 0 {
+		end = l.next - 1
 	}
 	// a "- " item starts its line before the key's column, so the next
 	// entry's line is its dash
 	for end > last {
-		t := strings.TrimSpace(lines[end-1])
+		t := strings.TrimSpace(l.lines[end-1])
 		if t != "" && !strings.HasPrefix(t, "#") {
 			break
 		}
 		end--
 	}
-	if end > 0 && !strings.HasSuffix(lines[end-1], "\n") {
-		lines[end-1] += nl
-	}
-	line := strings.Repeat(" ", indent) + key + ": " + value + nl
-	lines = append(lines[:end], append([]string{line}, lines[end:]...)...)
 
-	return []byte(strings.Join(lines, "")), nil
+	return end
+}
+
+// insert puts the lines, given without endings, after the first n lines
+func (l *layout) insert(n int, lines ...string) {
+	if n > 0 && !strings.HasSuffix(l.lines[n-1], "\n") {
+		l.lines[n-1] += l.nl
+	}
+	add := make([]string, len(lines))
+	for i, s := range lines {
+		add[i] = s + l.nl
+	}
+	l.lines = append(l.lines[:n], append(add, l.lines[n:]...)...)
+}
+
+// insertKeys adds a "key: value" line for each of set, in key order, below
+// the at-th entry's last key, indented like its keys
+func (l *layout) insertKeys(at int, set map[string]string) error {
+	m, err := l.entry(at, "keys be added")
+	if err != nil {
+		return err
+	}
+	indent := strings.Repeat(" ", m.Content[0].Column-1)
+	names := make([]string, 0, len(set))
+	for k := range set {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	lines := make([]string, 0, len(names))
+	for _, k := range names {
+		lines = append(lines, indent+k+": "+scalar(set[k]))
+	}
+	l.insert(l.end(at, m), lines...)
+
+	return nil
+}
+
+// setKeys makes opts the at-th entry's keys (see SetEntry)
+func (l *layout) setKeys(at int, opts map[string]string) error {
+	m, err := l.entry(at, "it be changed")
+	if err != nil {
+		return err
+	}
+	type edit struct {
+		line int    // 1-based
+		text string // the new line, "" to take the line out
+	}
+	var edits []edit
+	have := map[string]bool{}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		key, val := m.Content[i], m.Content[i+1]
+		if key.Value == "url" {
+			continue
+		}
+		have[key.Value] = true
+		want := opts[key.Value]
+		if want == val.Value {
+			continue
+		}
+		if val.Line != key.Line || val.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+			return fmt.Errorf("line %d: %s is written on more than one line; write it on one line to let it be changed", key.Line, key.Value)
+		}
+		if want == "" && key.Line == m.Line {
+			return fmt.Errorf("line %d: %s is on the entry's first line; put the url first to let it be taken out", key.Line, key.Value)
+		}
+		if want == "" {
+			edits = append(edits, edit{line: key.Line})
+			continue
+		}
+		text, err := l.replaceValue(key, val, scalar(want))
+		if err != nil {
+			return err
+		}
+		edits = append(edits, edit{line: key.Line, text: text})
+	}
+	add := map[string]string{}
+	for k, v := range opts {
+		if v != "" && !have[k] {
+			add[k] = v
+		}
+	}
+	// the new keys go below the entry, after the lines above have changed in
+	// place, then the lines taken out go, from the bottom up
+	for _, e := range edits {
+		if e.text != "" {
+			l.lines[e.line-1] = e.text
+		}
+	}
+	if len(add) > 0 {
+		if err := l.insertKeys(at, add); err != nil {
+			return err
+		}
+	}
+	sort.Slice(edits, func(i, j int) bool { return edits[i].line > edits[j].line })
+	for _, e := range edits {
+		if e.text == "" {
+			l.lines = append(l.lines[:e.line-1], l.lines[e.line:]...)
+		}
+	}
+
+	return nil
+}
+
+// replaceValue is the line of key with its value val written as value, the
+// rest of the line (spacing, comment, ending) kept
+func (l *layout) replaceValue(key, val *yaml.Node, value string) (string, error) {
+	line := l.lines[key.Line-1]
+	body := strings.TrimRight(line, "\r\n")
+	ending := line[len(body):]
+	colon := strings.Index(body, key.Value+":")
+	if colon < 0 {
+		return "", fmt.Errorf("line %d: can't find %s on its line", key.Line, key.Value)
+	}
+	start := colon + len(key.Value) + 1
+	for start < len(body) && body[start] == ' ' {
+		start++
+	}
+	stop := len(body)
+	if val.LineComment != "" {
+		if i := strings.LastIndex(body, val.LineComment); i >= start {
+			stop = i
+		}
+	}
+	rest := body[stop:]
+	raw := strings.TrimRight(body[start:stop], " \t")
+	pad := body[start+len(raw) : stop]
+	if rest != "" && pad == "" {
+		pad = " "
+	}
+
+	return body[:start] + value + pad + rest + ending, nil
+}
+
+// appendEntry adds "- url: url" and opts' keys after the last entry of the
+// series list, indented like the entries; a file with no list gets one
+func (l *layout) appendEntry(url string, opts map[string]string) error {
+	names := make([]string, 0, len(opts))
+	for k, v := range opts {
+		if v != "" {
+			names = append(names, k)
+		}
+	}
+	sort.Strings(names)
+	entry := func(dash, keys string) []string {
+		out := []string{dash + "- url: " + scalar(url)}
+		for _, k := range names {
+			out = append(out, keys+k+": "+scalar(opts[k]))
+		}
+		return out
+	}
+
+	switch {
+	case l.list == nil:
+		l.insert(len(l.lines), append([]string{"series:"}, entry("  ", "    ")...)...)
+	case l.list.Kind == yaml.ScalarNode && l.list.Tag == "!!null":
+		if l.list.Line != l.key.Line || strings.TrimSpace(strings.SplitN(l.lines[l.key.Line-1], "#", 2)[0]) != "series:" {
+			return fmt.Errorf("line %d: write series as \"series:\" with nothing after it to let entries be added", l.key.Line)
+		}
+		l.insert(l.key.Line, entry("  ", "    ")...)
+	case l.list.Kind == yaml.SequenceNode && l.list.Style&yaml.FlowStyle == 0 && len(l.list.Content) > 0:
+		at := len(l.list.Content) - 1
+		m, err := l.entry(at, "entries be added")
+		if err != nil {
+			return err
+		}
+		first := l.list.Content[0]
+		col := first.Content[0].Column - 1
+		dash := strings.Index(l.lines[first.Line-1], "-")
+		if dash < 0 || dash >= col {
+			return fmt.Errorf("line %d: an entry starts with \"-\" on its url's line to let entries be added", first.Line)
+		}
+		l.insert(l.end(at, m), entry(strings.Repeat(" ", dash), strings.Repeat(" ", col))...)
+	default:
+		return fmt.Errorf("line %d: write series as \"- url: …\" lines to let entries be added", l.list.Line)
+	}
+
+	return nil
+}
+
+// removeEntry takes the at-th entry's lines out, from its dash to its last key
+func (l *layout) removeEntry(at int) error {
+	m, err := l.entry(at, "it be taken out")
+	if err != nil {
+		return err
+	}
+	line := l.lines[m.Line-1]
+	col := m.Content[0].Column - 1
+	if col > len(line) || strings.TrimSpace(line[:col]) != "-" {
+		return fmt.Errorf("line %d: an entry starts with \"-\" on its first key's line to let it be taken out", m.Line)
+	}
+	end := l.end(at, m)
+	l.lines = append(l.lines[:m.Line-1], l.lines[end:]...)
+
+	return nil
 }

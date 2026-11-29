@@ -1,0 +1,41 @@
+// Copyright (C) 2023-2026 Òscar Casajuana Alonso
+
+package library
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/elboletaire/manga-downloader/core"
+	"github.com/elboletaire/manga-downloader/grabber"
+	"github.com/elboletaire/manga-downloader/ranges"
+)
+
+// Resolve is the settings entry e downloads with (see Settings), checked as
+// the download command checks its flags, and its --skip-pages: every
+// chapter, an age only of the two the sites take, and dedupe skipping the
+// files already there. The library command and the app's Library tab share it.
+func (f *File) Resolve(base grabber.Settings, over func(*grabber.Settings), e Entry) (grabber.Settings, []ranges.Range, error) {
+	s, err := f.Settings(base, over, e)
+	if err != nil {
+		return s, nil, err
+	}
+	if s.Age != 0 && s.Age != grabber.AgeTeen && s.Age != grabber.AgeAdult {
+		return s, nil, fmt.Errorf("invalid age %d, must be %d or %d", s.Age, grabber.AgeTeen, grabber.AgeAdult)
+	}
+	s.AgeCheck = s.Age != 0
+	if s.Dedupe {
+		s.SkipExisting = true
+	}
+	s.Range = "all"
+	skip, err := core.Validate(&s)
+	if err != nil {
+		var serr *core.SettingError
+		if errors.As(err, &serr) {
+			return s, nil, fmt.Errorf("%s %q: %w", serr.Setting, serr.Value, serr.Err)
+		}
+		return s, nil, err
+	}
+
+	return s, skip, nil
+}

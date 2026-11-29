@@ -35,5 +35,9 @@
   "noChapterDownloaded": "no chapter could be downloaded",
   "noSuchGroup": "that download is no longer listed",
   "nothingToRestart": "nothing in that download is left to restart",
-  "nothingMissing": "every chapter of this series is saved or on its way"
+  "nothingMissing": "every chapter of this series is saved or on its way",
+  "libraryGone": "{{url}} is no longer in the library",
+  "libraryBusy": "{{title}} is downloading already",
+  "libraryNoFolder": "there's no settings folder to keep the library in",
+  "libraryEmpty": "the library lists no series"
 }

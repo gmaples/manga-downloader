@@ -479,3 +479,132 @@
 .delete-series .delete-progress {
   font-variant-numeric: tabular-nums;
 }
+
+/* The Library tab (LibraryPanel.tsx): series.yaml as a list of cards */
+.library {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+}
+
+.library-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.library-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+}
+
+.library-file .mono {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.library-head > p {
+  margin: 0;
+}
+
+.library-actions,
+.library-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.library-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.library-entry.updating {
+  border-color: var(--accent);
+}
+
+.library-entry p {
+  margin: 0;
+}
+
+.library-title {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.link-btn:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.library-url,
+.library-folder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-folder {
+  color: var(--text-2);
+}
+
+.library-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.library-option {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+  color: var(--text-2);
+}
+
+.library-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.library-form .library-field {
+  margin: 0;
+}

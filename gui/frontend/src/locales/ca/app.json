@@ -4,7 +4,8 @@
   "tabs": {
     "label": "Panell lateral",
     "options": "Opcions",
-    "activity": "Activitat"
+    "activity": "Activitat",
+    "library": "Biblioteca"
   },
   "resizeSide": "Canvia la mida del panell lateral",
   "download": "Descàrrega",

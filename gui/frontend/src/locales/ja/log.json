@@ -72,5 +72,11 @@
   "started": "{{label}}をダウンロード中（{{pages}}ページ）",
   "correlating_one": "フォルダーの{{count}}個のファイルから重複を探しています",
   "correlating_other": "フォルダーの{{count}}個のファイルから重複を探しています",
-  "compared": "重複を探しています: 同じサイズの{{total}}個中{{done}}個を比較"
+  "compared": "重複を探しています: 同じサイズの{{total}}個中{{done}}個を比較",
+  "libraryQueued_one": "ライブラリ: {{count}}作品を更新します",
+  "libraryQueued_other": "ライブラリ: {{count}}作品を更新します",
+  "libraryUpdated": "ライブラリ: {{title}}を更新しました: 保存 {{saved}}、既存 {{existing}}、失敗 {{failed}}",
+  "libraryFailed": "ライブラリ: {{url}}は失敗しました: {{reason}}",
+  "libraryLanguageWritten": "{{title}}のフォルダ言語を{{language}}に決め、{{path}}に書き込みました",
+  "libraryLanguageNotWritten": "{{title}}のフォルダ言語は{{language}}ですが、{{path}}に書き込めませんでした: {{reason}}"
 }

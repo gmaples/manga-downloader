@@ -175,30 +175,10 @@ type libraryResult struct {
 	err  error
 }
 
-// librarySettings are the settings entry e downloads with, checked as the
-// download command checks its flags, and its --skip-pages
+// librarySettings are the settings entry e downloads with, the command
+// line's flags over the file's defaults (see library.File.Resolve)
 func librarySettings(f *library.File, base grabber.Settings, over library.Options, e library.Entry) (grabber.Settings, []ranges.Range, error) {
-	s, err := f.Settings(base, func(s *grabber.Settings) { _ = over.Apply(s) }, e)
-	if err != nil {
-		return s, nil, err
-	}
-	if s.Age != 0 && s.Age != grabber.AgeTeen && s.Age != grabber.AgeAdult {
-		return s, nil, fmt.Errorf("invalid age %d, must be %d or %d", s.Age, grabber.AgeTeen, grabber.AgeAdult)
-	}
-	s.AgeCheck = s.Age != 0
-	if s.Dedupe {
-		s.SkipExisting = true
-	}
-	s.Range = "all"
-	skip, err := core.Validate(&s)
-	if err != nil {
-		var serr *core.SettingError
-		if errors.As(err, &serr) {
-			return s, nil, fmt.Errorf("%s %q: %w", serr.Setting, serr.Value, serr.Err)
-		}
-		return s, nil, err
-	}
-	return s, skip, nil
+	return f.Resolve(base, func(s *grabber.Settings) { _ = over.Apply(s) }, e)
 }
 
 // runLibrary updates each entry of f in turn and prints a summary; the exit
