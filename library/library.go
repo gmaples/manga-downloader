@@ -36,6 +36,17 @@ func Path(prefsPath string) string {
 	return filepath.Join(filepath.Dir(prefsPath), FileName)
 }
 
+// DefaultPath is the series.yaml of this user: next to the app's gui.json,
+// in the user's config folder (%AppData%\manga-downloader on Windows)
+func DefaultPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("could not find a user config dir for %s: %w", FileName, err)
+	}
+
+	return filepath.Join(dir, "manga-downloader", FileName), nil
+}
+
 // Value is one key's value as the file writes it, with the line it's on
 type Value struct {
 	Text string

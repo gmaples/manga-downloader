@@ -424,6 +424,7 @@ func Execute() {
 		return
 	}
 
+	addLibraryFlags()
 	if err := rootCmd.Execute(); err != nil {
 		// on stderr, so `list --json` leaves stdout empty on a usage error
 		fmt.Fprintln(os.Stderr, err)
