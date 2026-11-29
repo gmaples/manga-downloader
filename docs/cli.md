@@ -327,6 +327,13 @@ guessed: with no such folder, or more than one, the folder is `<title>`.
 manga-downloader --series-folder --skip-existing -o ~/Manga "<series url>" all
 ~~~
 
+`--folder-language <tag>` names the folder's language tag yourself:
+`--folder-language ru` saves into `<title> [ru]`, `mul` stands for several
+languages, and `none` saves into `<title>` even when a tagged folder is
+there. It's read only with `--series-folder`, and a value that isn't a
+language tag (`English`) is refused before anything is fetched. The app has
+no control for it, as it never tags a one-off download.
+
 ## Skipping existing files
 
 `--skip-existing` leaves out a chapter, volume or bundle whose file is already
@@ -493,6 +500,7 @@ the check.
 | `--jpeg-quality`      |       | JPEG quality of re-encoded pages (1-100); lower shrinks JPEG pages more | `90`           |
 | `--skip-pages`        |       | Pages to exclude from every chapter (`-1` is the last)         | none           |
 | `--series-folder`     |       | Save each series in a folder named after it inside the output folder | off      |
+| `--folder-language`   |       | With `--series-folder`, tag that folder `<title> [tag]` (`mul`, or `none` for no tag) | none |
 | `--skip-existing`     |       | Skip chapters, volumes or bundles already in the output folder | off            |
 | `--dedupe`            |       | Move duplicate chapter files to the trash first, and skip chapter numbers already there (implies `--skip-existing`) | off            |
 | `--age`               |       | Refuse titles a site rates above this age: `16` or `18`        | off            |

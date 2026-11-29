@@ -73,6 +73,12 @@ func Validate(s *grabber.Settings) ([]ranges.Range, error) {
 		return nil, &SettingError{Setting: "volumes", Value: s.Volumes, Err: errVolumesBundle}
 	}
 
+	lang, err := CheckFolderLanguage(s.FolderLanguage)
+	if err != nil {
+		return nil, &SettingError{Setting: "folder-language", Value: s.FolderLanguage, Err: err}
+	}
+	s.FolderLanguage = lang
+
 	if s.SkipPages == "" {
 		return nil, nil
 	}

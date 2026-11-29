@@ -3,6 +3,7 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,69 @@ func SeriesDir(root, title, lang string) string {
 	name := packer.SanitizeDirname(title, packer.MaxNameBytes-len(suffix)) + suffix
 
 	return filepath.Join(root, name)
+}
+
+// FolderLanguageNone is the folder language that means no tag
+const FolderLanguageNone = "none"
+
+// CheckFolderLanguage returns v as a folder language: "" (none given),
+// FolderLanguageNone, LanguageMultiple, or a language tag in its usual form
+// ("pt-br" is "pt-BR"); an error for anything else
+func CheckFolderLanguage(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	switch strings.ToLower(v) {
+	case "", FolderLanguageNone, LanguageMultiple:
+		return strings.ToLower(v), nil
+	}
+	tag, ok := languageTag(v)
+	if !ok {
+		return "", fmt.Errorf("must be a language tag such as en, ru or pt-BR, %q for several, or %q for no tag", LanguageMultiple, FolderLanguageNone)
+	}
+
+	return tag, nil
+}
+
+// SeriesFolderFor is the folder of a series inside root with folder language
+// lang (see CheckFolderLanguage): SeriesFolderDir for "", the untagged
+// folder for FolderLanguageNone, else the folder tagged lang
+func SeriesFolderFor(root, title, lang string) string {
+	switch lang {
+	case "":
+		return SeriesFolderDir(root, title)
+	case FolderLanguageNone:
+		return SeriesDir(root, title, "")
+	}
+
+	return SeriesDir(root, title, lang)
+}
+
+// GuessFolderLanguage is the folder language of a series that has none
+// written yet, for the library to write once: the tag of the series'
+// folder already in root (see SeriesFolderDir; FolderLanguageNone for an
+// untagged one), so existing folders keep their names, else FolderLanguage's
+// guess from chapters and the series, else FolderLanguageNone
+func (s *Series) GuessFolderLanguage(chapters grabber.Filterables) string {
+	root, filter := "", ""
+	if s.settings != nil {
+		root, filter = s.settings.OutputDir, s.settings.Language
+	}
+	dir := SeriesFolderDir(root, s.Title)
+	if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		if dir == SeriesDir(root, s.Title, "") {
+			return FolderLanguageNone
+		}
+		name := filepath.Base(dir)
+		return name[strings.LastIndex(name, " [")+2 : len(name)-1]
+	}
+	declared := ""
+	if p, ok := s.Site.(grabber.PageLanguager); ok {
+		declared = p.PageLanguage()
+	}
+	if tag := FolderLanguage(chapters, filter, s.Languages, s.Title, declared); tag != "" {
+		return tag
+	}
+
+	return FolderLanguageNone
 }
 
 // SeriesFolderDir is the folder of a series inside root when saving into series
