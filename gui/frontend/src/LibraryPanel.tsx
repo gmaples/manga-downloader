@@ -45,9 +45,14 @@ export function LibraryPanel({ actions, status, visible, loadedURL, onLoad }: Pr
       .catch((e: unknown) => setError(errorMessage(e, t)));
   }, [actions, t]);
 
+  // read when the tab shows, and whenever the updates change, so it's current even while
+  // a run has brought Activity to the front
   useEffect(() => {
     if (visible) read();
-  }, [visible, status?.gen, read]);
+  }, [visible, read]);
+  useEffect(() => {
+    if (status !== undefined) read();
+  }, [status?.gen, read]);
   useEffect(() => {
     window.addEventListener('focus', read);
     return () => window.removeEventListener('focus', read);
@@ -138,7 +143,8 @@ export function LibraryView({
       <div className="library-head">
         <p className="library-file small muted">
           <span className="mono" title={lib.path}>
-            {lib.path}
+            {/* bdi + rtl keeps the end of a long path, its file name */}
+            <bdi>{lib.path}</bdi>
           </span>
           <button type="button" className="btn ghost small" onClick={onShowFile}>
             {t('library.showFile')}
@@ -194,7 +200,7 @@ export function LibraryView({
             </div>
             {e.title !== '' && <div className="small muted mono library-url">{e.url}</div>}
             <div className="small mono library-folder" title={e.folder}>
-              {e.folder}
+              <bdi>{e.folder}</bdi>
             </div>
             {optionPairs(e).length > 0 && (
               <div className="library-options small">
