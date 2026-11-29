@@ -21,6 +21,30 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v26.0.0-series-folders.53 (2026-11-29): the library command
+
+Branch `fork-library-2-yaml`, commit `735c4c5`, on build 52's branch. Steps 2
+and 3 of the Library mode build plan (elboletaire's #502).
+
+- `manga-downloader library [file]` updates every series in `series.yaml`
+  (next to `gui.json` by default). Each series gets every chapter it doesn't
+  have, into its own folder. A series that fails is reported and the next one
+  goes on, and a summary ends the run. `--list` prints each entry's settings
+  and where each came from.
+- An entry with no `folder-language` gets one at its first update, once: from
+  the series' folder already there, else guessed, else `none`. It's written
+  into the entry, the only change made to the file. A written value is never
+  changed.
+- `--folder-language <tag>` (or `none`) names a series folder's tag on a
+  one-off download. One-offs never guess.
+- New dependency: `gopkg.in/yaml.v3`.
+
+Checked live on the command line with a 4-series mangadex library: 6 files
+saved and verified, an unsupported site reported, `folder-language` written
+once per entry with the comments kept. A second run saved nothing and left
+the file as it was. Not yet run on the Windows PC; the app has no Library tab
+yet (step 4).
+
 ## v26.0.0-series-folders.52 (2026-11-29): his series folders and history
 
 Branch `fork-library-1-adopt`, commit `2c09be2`, on master `4bda0dd` (not on
