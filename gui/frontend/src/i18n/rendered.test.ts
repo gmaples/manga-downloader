@@ -7,6 +7,7 @@ import { App } from '../App';
 import { BrowserAlert } from '../BrowserAlert';
 import { ChapterPanel } from '../ChapterPanel';
 import { DownloadDock } from '../DownloadDock';
+import { Running } from '../DockRunning';
 import { DeleteSeriesDialog } from '../DeleteSeriesDialog';
 import { PermanentDialog } from '../PermanentDialog';
 import { HistoryDialog, HistoryRow } from '../HistoryDialog';
@@ -174,6 +175,11 @@ function components({ state, chapters, selected, log }: Snapshot): Screen[] {
       file: 'DownloadDock.tsx',
       name: 'DownloadDock',
       element: createElement(DownloadDock, { state, error: '', chapters, selected, onStart: noop, onCancel: noop }),
+    },
+    {
+      file: 'DockRunning.tsx',
+      name: 'Running',
+      element: createElement(Running, { state, focused: { current: null }, onCancel: noop }),
     },
     {
       file: 'LogPanel.tsx',

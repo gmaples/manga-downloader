@@ -203,6 +203,20 @@ func (a *App) CancelGroup(id int) {
 	a.ctrl.CancelGroup(id)
 }
 
+// groupsState is the State's Groups and Sites, never null
+func groupsState(c *Controller) ([]GroupDTO, []SiteBarDTO) {
+	groups := []GroupDTO{}
+	for _, g := range c.Groups() {
+		groups = append(groups, groupDTO(g))
+	}
+	sites := []SiteBarDTO{}
+	for _, b := range c.SiteBars() {
+		sites = append(sites, siteBarDTO(b))
+	}
+
+	return groups, sites
+}
+
 func groupDTO(g GroupState) GroupDTO {
 	out := GroupDTO{
 		ID:         g.ID,

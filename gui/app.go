@@ -425,7 +425,6 @@ func (a *App) State() State {
 		SelectedCount:      c.SelectedCount(),
 		Running:            c.Running(),
 		Cancelling:         c.Cancelling(),
-		Groups:             []GroupDTO{},
 		Summary:            summaryDTO(c.LastSummary()),
 		Options:            optionsOf(c.Settings()),
 		Destination:        c.Destination(),
@@ -455,13 +454,7 @@ func (a *App) State() State {
 	if alert := c.BrowserAlert(); alert != nil {
 		st.BrowserAlert, st.BrowserAlertMsg = alert.Text, alert
 	}
-	for _, g := range c.Groups() {
-		st.Groups = append(st.Groups, groupDTO(g))
-	}
-	st.Sites = []SiteBarDTO{}
-	for _, b := range c.SiteBars() {
-		st.Sites = append(st.Sites, siteBarDTO(b))
-	}
+	st.Groups, st.Sites = groupsState(c)
 
 	return st
 }
