@@ -25,6 +25,8 @@ export function DismissBrowserAlert():Promise<void>;
 
 export function DownloadMissing():Promise<void>;
 
+export function History():Promise<Array<main.HistoryEntry>>;
+
 export function Load(arg1:string):Promise<void>;
 
 export function Log():Promise<Array<main.LogDTO>>;

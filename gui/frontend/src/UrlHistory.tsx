@@ -1,19 +1,19 @@
-// The history drop-down of the URL box: the past series (history.txt, newest
-// first) under the field. The arrow button or ↓ in the field opens it; once
-// open, typing filters it by title or URL, ↑/↓ move, Enter picks and Esc
-// closes. Picking fills the field and loads the series, as a paste does. An
-// adult title shows masked, its URL in full; Clear empties the history.
+// The history drop-down of the URL box: the series loaded before
+// (history.json, newest first) under the field, each with its title, URL and
+// date. The arrow button or ↓ in the field opens it; once open, typing filters
+// it by title or URL, ↑/↓ move, Enter picks and Esc closes. Picking fills the
+// field and loads the series, as a paste does.
 
 import { useState, type KeyboardEvent } from 'react';
 import { useI18n } from './i18n/react';
 import { ChevronIcon } from './icons';
 import { MaskedTitle } from './Masked';
-import type { SessionItem } from './types';
+import type { HistoryItem } from './types';
 
 export const URL_HISTORY_ID = 'url-history';
 
 /** The entries whose title or URL holds query, ignoring case; all of them for "" */
-export function filterHistory(items: SessionItem[], query: string): SessionItem[] {
+export function filterHistory(items: HistoryItem[], query: string): HistoryItem[] {
   const q = query.trim().toLowerCase();
   if (q === '') return items;
   return items.filter((i) => i.title.toLowerCase().includes(q) || i.url.toLowerCase().includes(q));
@@ -42,7 +42,7 @@ export function historyStep(key: string, open: boolean, active: number, count: n
 export interface UrlHistory {
   open: boolean;
   /** The entries shown: the history filtered by what was typed since it opened */
-  shown: SessionItem[];
+  shown: HistoryItem[];
   /** The highlighted entry of shown, -1 for none */
   active: number;
   toggle: () => void;
@@ -51,17 +51,12 @@ export interface UrlHistory {
   typed: (value: string) => void;
   /** The field's keys; true when the list took the key */
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => boolean;
-  pick: (item: SessionItem) => void;
-  clear: () => void;
+  pick: (item: HistoryItem) => void;
 }
 
-export function useUrlHistory(
-  load: () => Promise<SessionItem[]>,
-  onClear: () => Promise<void>,
-  onPick: (url: string) => void,
-): UrlHistory {
+export function useUrlHistory(load: () => Promise<HistoryItem[]>, onPick: (url: string) => void): UrlHistory {
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<SessionItem[]>([]);
+  const [items, setItems] = useState<HistoryItem[]>([]);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(-1);
   const shown = filterHistory(items, query);
@@ -80,7 +75,7 @@ export function useUrlHistory(
     setOpen(false);
     setActive(-1);
   };
-  const pick = (item: SessionItem) => {
+  const pick = (item: HistoryItem) => {
     close();
     onPick(item.url);
   };
@@ -117,11 +112,6 @@ export function useUrlHistory(
       }
     },
     pick,
-    clear: () => {
-      onClear()
-        .then(() => setItems([]))
-        .catch(() => undefined);
-    },
   };
 }
 
@@ -132,8 +122,8 @@ export function UrlHistoryButton({ history }: { history: UrlHistory }) {
     <button
       type="button"
       className={`url-history-btn${history.open ? ' open' : ''}`}
-      aria-label={t('history.dropdown')}
-      title={t('history.dropdown')}
+      aria-label={t('source.history.dropdown')}
+      title={t('source.history.dropdown')}
       aria-haspopup="listbox"
       aria-expanded={history.open}
       aria-controls={history.open ? URL_HISTORY_ID : undefined}
@@ -146,17 +136,23 @@ export function UrlHistoryButton({ history }: { history: UrlHistory }) {
   );
 }
 
+/** When an entry was loaded, as a date in the window's language; '' for a date that doesn't parse */
+export function historyDate(date: string, lang: string): string {
+  const when = new Date(date);
+  return Number.isNaN(when.getTime()) ? '' : when.toLocaleDateString(lang, { dateStyle: 'medium' });
+}
+
 /** The list under the URL box, while it's open */
 export function UrlHistoryList({ history }: { history: UrlHistory }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   if (!history.open) return null;
   return (
     // a press in the list keeps the focus in the field
     <div className="url-history" onMouseDown={(e) => e.preventDefault()}>
       {history.shown.length === 0 ? (
-        <p className="url-history-empty muted small">{t('history.noMatch')}</p>
+        <p className="url-history-empty muted small">{t('source.history.noMatch')}</p>
       ) : (
-        <ul id={URL_HISTORY_ID} role="listbox" aria-label={t('history.title')}>
+        <ul id={URL_HISTORY_ID} role="listbox" aria-label={t('source.history.title')}>
           {history.shown.map((item, i) => (
             <li
               key={item.url}
@@ -167,18 +163,14 @@ export function UrlHistoryList({ history }: { history: UrlHistory }) {
               onClick={() => history.pick(item)}
             >
               <span className="url-history-title">
-                <MaskedTitle title={item.title || item.url} adult={item.adult} />
+                <MaskedTitle title={item.title || item.url} adult={!!item.adult} />
               </span>
+              <span className="url-history-date muted small">{historyDate(item.date, lang)}</span>
               <span className="url-history-url muted small">{item.url}</span>
             </li>
           ))}
         </ul>
       )}
-      <div className="url-history-foot">
-        <button type="button" className="btn small ghost" disabled={history.shown.length === 0} onClick={history.clear}>
-          {t('history.clear')}
-        </button>
-      </div>
     </div>
   );
 }

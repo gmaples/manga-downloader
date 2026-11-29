@@ -50,6 +50,10 @@ export function DownloadMissing() {
   return window['go']['main']['App']['DownloadMissing']();
 }
 
+export function History() {
+  return window['go']['main']['App']['History']();
+}
+
 export function Load(arg1) {
   return window['go']['main']['App']['Load'](arg1);
 }

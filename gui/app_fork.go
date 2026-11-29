@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 
 	"github.com/elboletaire/manga-downloader/core"
@@ -143,9 +144,17 @@ func (a *App) SessionHistory() []HistoryDTO {
 	return out
 }
 
-// ClearHistory empties history.txt
+// ClearHistory empties history.txt, and the URL box's history.json with it
+// (elboletaire's history has no Clear of its own)
 func (a *App) ClearHistory() {
 	a.ctrl.ClearHistory()
+	a.historyMu.Lock()
+	defer a.historyMu.Unlock()
+	if path := historyPath(a.prefsPath); path != "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			a.ctrl.addMsg(LogWarn, msg("log.historyNotSaved", map[string]any{"reason": err.Error()}))
+		}
+	}
 }
 
 // Resume loads the series of restored group id with its to-do chapters

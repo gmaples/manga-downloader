@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { filterHistory, historyStep } from './UrlHistory';
-import type { SessionItem } from './types';
+import { filterHistory, historyDate, historyStep } from './UrlHistory';
+import type { HistoryItem } from './types';
 
-const items: SessionItem[] = [
-  { title: 'One Piece', url: 'https://example.com/manga/one-piece', site: '', adult: false, when: 2, done: 1, todo: 0 },
-  { title: 'Vinland Saga', url: 'https://other.org/vinland', site: '', adult: false, when: 1, done: 0, todo: 3 },
+const items: HistoryItem[] = [
+  { title: 'One Piece', url: 'https://example.com/manga/one-piece', date: '2026-11-29T21:00:00Z' },
+  { title: 'Vinland Saga', url: 'https://other.org/vinland', date: '2026-11-28T09:30:00Z' },
 ];
 
 describe('filterHistory', () => {
@@ -35,5 +35,13 @@ describe('historyStep', () => {
 
   it('lets Enter load the typed link when nothing is highlighted', () => {
     expect(historyStep('Enter', true, -1, 2)).toEqual({ do: 'none' });
+  });
+});
+
+describe('historyDate', () => {
+  it("writes the date in the window's language, and nothing for a date that doesn't parse", () => {
+    expect(historyDate('2026-11-29T12:00:00Z', 'en')).toBe('Nov 29, 2026');
+    expect(historyDate('2026-11-29T12:00:00Z', 'ja')).toBe('2026/11/29');
+    expect(historyDate('not a date', 'en')).toBe('');
   });
 });

@@ -406,3 +406,31 @@ func TestResumeFallsBackToTheLabelOfAVanishedID(t *testing.T) {
 		t.Errorf("Resume selected %v, want chapter 2 by its label [1]", sel)
 	}
 }
+
+// the clock button's Clear empties the URL box's history.json too, and a
+// Clear with none there is fine
+func TestClearHistoryClearsTheURLHistory(t *testing.T) {
+	a, _, prefs := newTestApp(t, 2)
+	if err := a.Load("https://example.com/manga/test"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the load", func() bool { return !a.State().Loading })
+	if got := a.History(); len(got) != 1 {
+		t.Fatalf("history.json before Clear = %+v, want one entry", got)
+	}
+
+	a.ClearHistory()
+
+	if got := a.History(); len(got) != 0 {
+		t.Errorf("history.json after Clear = %+v, want empty", got)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(prefs), "history.json")); !os.IsNotExist(err) {
+		t.Errorf("history.json still there: %v", err)
+	}
+	a.ClearHistory()
+	for _, l := range a.Log() {
+		if strings.Contains(l.Text, "history") {
+			t.Errorf("a second Clear logged %q", l.Text)
+		}
+	}
+}

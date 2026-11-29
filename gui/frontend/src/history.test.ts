@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ActivityPanel } from './ActivityPanel';
 import { HistoryRow } from './HistoryDialog';
 import { I18nProvider } from './i18n/react';
-import { MaskedTitle, resetReveals, reveal } from './Masked';
+import { MaskedTitle, maskHistory, resetReveals, reveal } from './Masked';
 import { createMockApi } from './mock';
-import type { Group, State } from './types';
+import type { Group, HistoryItem, SessionItem, State } from './types';
+import { UrlHistoryList, type UrlHistory } from './UrlHistory';
 
 function render(element: ReactElement): string {
   return renderToStaticMarkup(
@@ -137,5 +138,44 @@ describe('the history pop-up\'s Load button', () => {
     expect(withLoad).toContain('>Load<');
     const without = render(createElement(HistoryRow, { item, onOpenURL: () => undefined }));
     expect(without).not.toContain('history-load');
+  });
+});
+
+describe("the URL box's drop-down (history.json)", () => {
+  const items: HistoryItem[] = [
+    { title: 'Night Garden', url: 'https://example.com/n', date: '2026-11-29T18:00:00Z' },
+    { title: 'One Piece', url: 'https://example.com/op', date: '2026-11-27T09:30:00Z' },
+  ];
+  const session: SessionItem[] = [
+    { title: 'Night Garden', url: 'https://example.com/n', site: '', adult: true, when: 0, done: 0, todo: 2 },
+    { title: 'One Piece', url: 'https://example.com/op', site: '', adult: false, when: 0, done: 1, todo: 0 },
+  ];
+
+  it('marks the series history.txt rates 18+, and keeps the list when history.txt fails', async () => {
+    const marked = await maskHistory(Promise.resolve(items), Promise.resolve(session));
+    expect(marked.map((i) => !!i.adult)).toEqual([true, false]);
+    expect(marked.map((i) => i.url)).toEqual(items.map((i) => i.url));
+    expect(await maskHistory(Promise.resolve(items), Promise.reject(new Error('no file')))).toEqual(items);
+  });
+
+  it('shows an adult title masked, its URL in full, and no Clear of its own', async () => {
+    const shown = await maskHistory(Promise.resolve(items), Promise.resolve(session));
+    const noop = () => undefined;
+    const history: UrlHistory = {
+      open: true,
+      shown,
+      active: -1,
+      toggle: noop,
+      close: noop,
+      typed: noop,
+      onKeyDown: () => false,
+      pick: noop,
+    };
+    const markup = render(createElement(UrlHistoryList, { history }));
+    expect(markup).toContain('[Adult Title]');
+    expect(markup).not.toContain('>Night Garden<');
+    expect(markup).toContain('https://example.com/n');
+    expect(markup).toContain('One Piece');
+    expect(markup).not.toContain('>Clear<');
   });
 });
