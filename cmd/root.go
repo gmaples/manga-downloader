@@ -31,9 +31,9 @@ var settings grabber.Settings
 // rootCmd represents the base command when called without any subcommands
 var rootCmd = &cobra.Command{
 	Use:   "manga-downloader [flags] [url] [ranges]",
-	Short: "Helps you download mangas from websites to CBZ, CBR or EPUB files",
+	Short: "Helps you download mangas from websites to CBZ, CBR, EPUB or PDF files",
 
-	Long: `With manga-downloader you can easily convert/download web based mangas to CBZ, CBR or EPUB files.
+	Long: `With manga-downloader you can easily convert/download web based mangas to CBZ, CBR, EPUB or PDF files.
 
 You only need to specify the URL of the manga and the chapters you want to download as a range, or "all" for every chapter, without the question you get when the range is left out.
 
@@ -130,8 +130,22 @@ func Run(cmd *cobra.Command, args []string) {
 	// true only if the user typed a range; distinguishes it from the
 	// synthesised "everything" range below
 	rangeRequested := len(args) > 1 && !allRequested
-	// ranges argument is not provided, or is "all"
-	if len(args) == 1 || allRequested {
+	// a volume link with no range downloads the volume it names
+	linked := -1
+	if len(args) == 1 {
+		linked = series.Linked
+		if series.LinkMissing {
+			yellow("The link's volume isn't in this listing (another language, or locked?), so the whole series is offered instead")
+		}
+	}
+	switch {
+	case linked >= 0:
+		chosen := chapters[linked]
+		color.Blue("Downloading %s, the one the link names (give a range, or \"all\", for others)", core.ReleaseLabel(chosen, false, false))
+		rngs, settings.Range = linkedRanges(chosen)
+		chapters = grabber.Filterables{chosen}
+	case len(args) == 1 || allRequested:
+		// ranges argument is not provided, or is "all"
 		if len(args) == 1 {
 			if err := confirmAll(allChaptersLabel(chapters)); err != nil {
 				yellow("Canceled by user")
@@ -140,7 +154,7 @@ func Run(cmd *cobra.Command, args []string) {
 		}
 
 		rngs, settings.Range = allChaptersRanges(chapters)
-	} else {
+	default:
 		// ranges parsing
 		settings.Range = getRangesArg(args)
 		rngs, err = ranges.Parse(settings.Range)
@@ -157,8 +171,11 @@ func Run(cmd *cobra.Command, args []string) {
 		)
 	}
 
-	// sort and filter specified ranges
-	chapters = chapters.FilterRanges(rngs)
+	// sort and filter specified ranges; the linked release is already the one
+	// chapter, and filtering by its number would add its other releases back
+	if linked < 0 {
+		chapters = chapters.FilterRanges(rngs)
+	}
 
 	if len(chapters) == 0 {
 		yellow("No chapters found for the specified ranges")
@@ -303,7 +320,7 @@ func exitSettingError(err error) {
 
 	switch se.Setting {
 	case "format":
-		red("Error: invalid format %q, must be %q, %q, %q or %q", se.Value, packer.FormatCBZ, packer.FormatCBR, packer.FormatRaw, packer.FormatEPUB)
+		red("Error: invalid format %q, must be %q, %q, %q, %q or %q", se.Value, packer.FormatCBZ, packer.FormatCBR, packer.FormatRaw, packer.FormatEPUB, packer.FormatPDF)
 	case "reading-direction":
 		red("Error: invalid --reading-direction value %q, must be %q or %q", se.Value, packer.ReadingDirectionRTL, packer.ReadingDirectionLTR)
 	case "convert-images":
@@ -422,8 +439,8 @@ func init() {
 	rootCmd.Flags().StringVarP(&settings.Language, "language", "l", "", `only download the specified language ("all" downloads every language, on sites listing several)`)
 	rootCmd.Flags().StringVarP(&settings.Scanlator, "scanlator", "s", "", `only download the releases of the specified scanlation group, for sites hosting several groups' versions of the same chapters (the default, and "all", keep every group's)`)
 	rootCmd.Flags().StringVarP(&settings.FilenameTemplate, "filename-template", "t", packer.FilenameTemplateDefault, "template for the resulting filename: {{.Series}}, {{.Number}}, {{.Title}}, {{.SiteTitle}}, {{.Group}}, {{.Volume}} and {{.Version}}; {{pad .Number 4}} zero-pads a number")
-	rootCmd.Flags().StringVarP(&settings.Format, "format", "f", packer.FormatCBZ, "output format: cbz, cbr, raw (a folder with the images) or epub")
-	rootCmd.Flags().StringVar(&settings.ReadingDirection, "reading-direction", packer.ReadingDirectionRTL, `direction pages turn in epub files: "rtl" for manga, "ltr" for western comics`)
+	rootCmd.Flags().StringVarP(&settings.Format, "format", "f", packer.FormatCBZ, "output format: cbz, cbr, raw (a folder with the images), epub or pdf")
+	rootCmd.Flags().StringVar(&settings.ReadingDirection, "reading-direction", packer.ReadingDirectionRTL, `reading direction for epub (page turns) and pdf (two-page spreads): "rtl" for manga, "ltr" for western comics`)
 	rootCmd.Flags().StringVar(&settings.ConvertImages, "convert-images", grabber.ConvertImagesDefault, `comma-separated source image formats to convert to jpeg for e-reader compatibility: "avif", "webp" or "none"`)
 	rootCmd.Flags().BoolVar(&settings.Compress, "compress", false, "re-encode pages (all but gif) to jpeg when that's smaller, keeping the original otherwise; jpeg pages only shrink at a lower --jpeg-quality")
 	rootCmd.Flags().IntVar(&settings.JPEGQuality, "jpeg-quality", grabber.JPEGQualityDefault, "quality (1-100) of the jpeg pages made by --convert-images and --compress")
@@ -540,8 +557,13 @@ func toMetaFunc(c *color.Color) func(string) string {
 	}
 }
 
-// allChaptersLabel is the prompt for downloading every listed chapter, which
-// says how many of them the listing marks as locked
+// linkedRanges returns the range of the release a link names and its text,
+// which names a bundle of it as a typed range would
+func linkedRanges(chosen grabber.Filterable) ([]ranges.Range, string) {
+	rngs := []ranges.Range{{Begin: chosen.GetNumber(), End: chosen.GetNumber()}}
+	return rngs, rngs[0].String()
+}
+
 // allChaptersRanges returns the range of every listed chapter and its text, which
 // names a bundle of them as a typed range would
 func allChaptersRanges(chapters grabber.Filterables) ([]ranges.Range, string) {
@@ -549,6 +571,8 @@ func allChaptersRanges(chapters grabber.Filterables) ([]ranges.Range, string) {
 	return rngs, rngs[0].String()
 }
 
+// allChaptersLabel is the prompt for downloading every listed chapter, which
+// says how many of them the listing marks as locked
 func allChaptersLabel(chapters grabber.Filterables) string {
 	label := fmt.Sprintf("Do you want to download all %d chapters", len(chapters))
 	locked := 0

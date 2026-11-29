@@ -25,6 +25,7 @@ func init() {
 	browser.RequireVisible("gaiatoon.com")
 	browser.RequireVisible("arcurafansub.com")
 	browser.RequireVisible("paradise-bl.com")
+	browser.RequireVisible("linkmanga.com")
 	// joilmang.com (Vercel's Security Checkpoint) isn't declared: a headless
 	// browser passes it, checked 2026-11-21
 }
@@ -96,7 +97,7 @@ var browserSelectors = []BrowserSiteSelector{
 			Link:         "a",
 			Image:        "div.reading-content img",
 		},
-		Domains:         []string{"toongod.org", "dragontea.ink", "manhuaus.com", "toonily.com"},
+		Domains:         []string{"toongod.org", "dragontea.ink", "manhuaus.com", "toonily.com", "linkmanga.com"},
 		ChaptersWait:    "li.wp-manga-chapter",
 		ImageWait:       "div.reading-content",
 		SeriesPathDepth: 2,
@@ -313,6 +314,23 @@ var browserSelectors = []BrowserSiteSelector{
 		ChaptersWait:    `details > ol > li > a[href^="/manga/"]`,
 		ImageWait:       "picture[data-reader-page] img",
 		SeriesPathDepth: 2,
+	},
+	// lecturacelestialmoon.site (formerly celestialmoonscan.es): a client-rendered
+	// app, so the series and reader are rendered in Chrome. Readers link back to
+	// their series, and their page images are plain HTTP once rendered.
+	{
+		SiteSelector: SiteSelector{
+			Title:             "h1",
+			Rows:              "a.chapter-row",
+			Chapter:           "span",
+			ChapterTitleStrip: `^Capítulo\s*\d+(\.\d+)?(\s*·\s*)?`,
+			Image:             "img.reading-page",
+			SeriesLink:        `a[href^="/obra/"]`,
+		},
+		Domains: []string{"lecturacelestialmoon.site"},
+		// the rows first paint as bare text, so wait for their label span
+		ChaptersWait: "a.chapter-row span",
+		ImageWait:    "img.reading-page",
 	},
 }
 

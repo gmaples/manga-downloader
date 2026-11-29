@@ -297,6 +297,8 @@ func extOf(format string) string {
 		return ".epub"
 	case packer.FormatCBR:
 		return ".cbr"
+	case packer.FormatPDF:
+		return ".pdf"
 	default:
 		return ".cbz"
 	}

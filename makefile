@@ -21,7 +21,7 @@ EXE = $(if $(filter windows,$(GOOS)),.exe)
 RICHGO := $(shell command -v richgo 2> /dev/null)
 
 clean:
-	@rm -fv ./manga-downloader* *.cbz *.cbr *.epub
+	@rm -fv ./manga-downloader* *.cbz *.cbr *.epub *.pdf
 
 install:
 	go mod download
@@ -174,11 +174,13 @@ grabber: \
 	grabber/anikiga \
 	grabber/animeallstar1 \
 	grabber/animeallstar30 \
+	grabber/animesama \
 	grabber/animeshinigami \
 	grabber/animexnovel \
 	grabber/apcomics \
 	grabber/apenasumafa \
 	grabber/apothecary \
+	grabber/aquamanga \
 	grabber/aquareader \
 	grabber/arbxcomix \
 	grabber/arhentai \
@@ -323,6 +325,7 @@ grabber: \
 	grabber/lonertl \
 	grabber/lovesjane \
 	grabber/luascans \
+	grabber/lunatoons \
 	grabber/lupiteam \
 	grabber/magcomi \
 	grabber/magustoon \
@@ -356,6 +359,7 @@ grabber: \
 	grabber/mangadenizi \
 	grabber/mangadex \
 	grabber/mangadelsiglotvmanga \
+	grabber/mangadot \
 	grabber/mangafire \
 	grabber/mangaforfree \
 	grabber/mangaforfreenet \
@@ -418,7 +422,6 @@ grabber: \
 	grabber/petrotechsociety \
 	grabber/phoenixscans \
 	grabber/piacomic \
-	grabber/plumacomics \
 	grabber/pornhwareader \
 	grabber/projectsuki \
 	grabber/punchonemanga \
@@ -466,6 +469,7 @@ grabber: \
 	grabber/tonarinoyj \
 	grabber/toongodcc \
 	grabber/toonizy \
+	grabber/toonkotsu \
 	grabber/topcomicporno \
 	grabber/tortugaceviri \
 	grabber/trmangaoku \
@@ -553,12 +557,16 @@ grabber/manganato:
 # windowed pager with "Next page" arrows; the second series is short enough
 # (3 pages) that the site renders numbered buttons only, and its chapter 1
 # lives on the last page — the run exits 1 unless every page was harvested.
+# The third run is a volume link (#465), which lists the title's volumes and
+# downloads one whole from the volume reader; --skip-pages keeps it to 20 of
+# its ~180 pages.
 grabber/mangafire:
 	go run . https://mangafire.to/title/dkw-one-piece 1050
 	go run . https://mangafire.to/title/9062q-itoko-no-onee-chan-ni-amaechau 1
+	go run . --skip-pages 21--1 https://mangafire.to/title/92kk8-naruto/volume/127605 1
 
 grabber/fanfox:
-	go run . https://fanfox.net/manga/chainsaw_man/ 232
+	go run . https://fanfox.net/manga/battle_through_the_heavens/ 520
 
 grabber/fansubscat:
 	go run . https://manga.fansubs.cat/jojo-s-bizarre-adventure-part-1-phantom-blood/jojo-s-en-catala 2
@@ -590,6 +598,8 @@ grabber/mgeko:
 	go run . https://www.mgeko.cc/manga/solo-leveling-mg1/ 198
 grabber/mangaball:
 	go run . https://mangaball.com/title-detail/baki-gaiden-shin-chiharu-6a5ffe5d90273b5b995225d2/ 1
+grabber/mangadot:
+	go run . https://mangadot.net/manga/229 112
 grabber/mangalib:
 	go run . https://mangalib.me/ru/manga/206--one-piece 1188
 # ReadManga on the GroupLe platform, matched by its pages' markup: plain HTTP,
@@ -810,6 +820,9 @@ grabber/gtothegreatsite:
 grabber/hniscantrad:
 	go run . https://hni-scantrad.net/comics/buyuden 120
 
+grabber/lunatoons:
+	go run . https://lunatoons.net/rita-the-oracles-chosen 1
+
 grabber/lupiteam:
 	go run . https://lupiteam.net/comics/one-piece 1150
 
@@ -868,6 +881,10 @@ grabber/mangahere:
 	go run . https://www.mangahere.cc/manga/kengan_omega/ 363
 grabber/apothecary:
 	go run . https://the-apothecary-diaries.com 85
+# uses a real (visible) browser: its reader asks for a drag-the-strips puzzle about
+# every second chapter, solved by hand in the window
+grabber/japscan:
+	go run . https://www.japscan.foo/manga/blue-lock/ 186-187
 grabber/jestful:
 	go run . https://jestful.net/hwms-jitsu-wa-ore-saikyou-deshita.html 150
 
@@ -882,6 +899,11 @@ grabber/heavenmanga:
 
 grabber/weebcentral:
 	go run . https://weebcentral.com/series/01J76XYDXH7KT6AABVG3JAT3ZP/Shangri-La-Frontier 274
+
+# plain HTTP JSON API (/cdn/v1/series, /api/manga/chapter); the HTML is behind a
+# Cloudflare challenge, the API and CDN aren't. Pages are AES-CTR, decrypted locally
+grabber/toonkotsu:
+	go run . https://toonkotsu.com/title/vuymw7-momogusa-san-ga-monogusa-sugiru 37
 
 # plain HTTP only, the reader renders every page in the markup (no browser)
 grabber/leercapitulo:
@@ -909,7 +931,7 @@ grabber/atsumaru/all:
 # behind coins/early access) so the smoke test doesn't flake as new chapters
 # release
 grabber/vortexscans:
-	go run . https://vortexscans.org/series/archmage-curriculum 20
+	go run . https://vortexscans.org/series/archmage-curriculum-1 20
 
 # same guyamoe platform as guya.moe, different instance/domain
 grabber/danke:
@@ -925,6 +947,11 @@ grabber/chikari:
 	go run . https://chikari.moe/series/absolute-regression 1
 grabber/fmteam:
 	go run . https://fmteam.fr/comics/batuque 157
+# each scan edition (scan, scan_special, ...) and language (vf, va) is its own URL;
+# specials go through the same JSON endpoint, 25.5 is a short 6-page special
+grabber/animesama:
+	go run . https://anime-sama.to/catalogue/chainsaw-man/scan/vf/ 100
+	go run . https://anime-sama.to/catalogue/chainsaw-man/scan_special/vf/ 25.5
 # note: the newest 1-2 chapters can be "early access" (locked behind coins),
 # pick a chapter a bit behind the tip if this starts 404ing on pages
 grabber/genztoon:
@@ -1005,7 +1032,7 @@ grabber/comicyours:
 grabber/championcross:
 	go run . https://championcross.jp/episodes/02c083f070a2e 1
 grabber/comicgrowl:
-	go run . https://comic-growl.com/episodes/134898aec09ea 19
+	go run . https://comic-growl.com/episodes/134898aec09ea 1
 grabber/comicheros:
 	go run . https://heros-web.com/episodes/c1ffef58c01d8 1
 grabber/comicride:
@@ -1072,11 +1099,15 @@ grabber/naver:
 grabber/browser: \
 	grabber/arcurafansub \
 	grabber/asmotoon \
+	grabber/celestialmoonscan \
 	grabber/dragontea \
 	grabber/gaiatoon \
+	grabber/japscan \
 	grabber/joilmang \
 	grabber/kappabeast \
+	grabber/linkmanga \
 	grabber/mangakakalot \
+	grabber/mangamoins \
 	grabber/manhuatop \
 	grabber/manhuaus \
 	grabber/natomanga \
@@ -1087,6 +1118,7 @@ grabber/browser: \
 	grabber/teamshadowi \
 	grabber/toongod \
 	grabber/toonily \
+	grabber/toonx \
 	grabber/toonz \
 	grabber/vermanhwa
 
@@ -1096,6 +1128,18 @@ grabber/toonily:
 # and the reader mounts its pages on scroll, so the pages come from the payload
 grabber/toonz:
 	go run . https://toonz.to/manhwa/just-because-youre-hungry-doesnt-mean-you-can-eat-anything 2
+	go run . https://toonz.to/manga/one-piece-9plei 1000
+
+# the sister domain of toonz.to: it loaded headless in the browser, so no visible window
+grabber/toonx:
+	go run . https://toonx.to/adult/big-brother 1
+
+# uses a real (visible) browser: headless never passes the Cloudflare check.
+# Pages come from the /api/v1/scan JSON over plain HTTP with the browser's
+# clearance; the second run resolves a chapter link to its series
+grabber/mangamoins:
+	go run . https://mangamoins.com/manga/one_piece 1150
+	go run . https://mangamoins.com/scan/OP01 1
 
 # uses a real (visible) browser: the Cloudflare challenge never passes headless
 grabber/vermanhwa:
@@ -1244,7 +1288,7 @@ grabber/maidsama:
 grabber/violetmanga:
 	go run . https://violetmanga.com/the-saintess-is-captive-to-forbidden-love-chapter-1/ 1
 grabber/celestialmoonscan:
-	go run . https://celestialmoonscan.es/sobrevivir-como-la-esposa-de-un-asesino-en-serie-capitulo-17/ 17
+	go run . https://lecturacelestialmoon.site/leer/wp-45861/17 17
 grabber/rakuentranslations:
 	go run . https://rakuentranslations.com/isekai-ntr-sensou-capitulo-2/ 2
 grabber/komikdewasamom:
@@ -1296,7 +1340,6 @@ grabber/html: \
 	grabber/borutoexplorer \
 	grabber/bymichiby \
 	grabber/cat300 \
-	grabber/celestialmoonscan \
 	grabber/csmmangafree \
 	grabber/dandadan \
 	grabber/dandadanmanga \
@@ -1366,7 +1409,6 @@ grabber/html: \
 	grabber/lgbtics \
 	grabber/lianscans \
 	grabber/limonmanga \
-	grabber/linkmanga \
 	grabber/lolivault \
 	grabber/madaradex \
 	grabber/madarascans \
@@ -1515,7 +1557,7 @@ grabber/html: \
 	grabber/zonatmo
 
 grabber/allporncomiccom:
-	go run . https://allporncomic.com/porncomic/10-am-losekorntrol-hijab-3dx/ 1
+	go run . https://allporncomic.com/porncomic/a-day-in-the-life-of-marge-the-simpsons-blargsnarf/ 1
 grabber/hirayareads:
 	go run . https://hirayareads.com/series/the-villainess-who-looks-like-a-little-girl-is-in-the-arms-of-the-ice-crown-prince-whos-occasionally-adorable/ 1
 
@@ -1526,7 +1568,7 @@ grabber/lgbtics:
 	go run . https://lgbtics.com/comic/the-harem-is-a-team-of-teenage-ninjas-anintofu/ 1
 
 grabber/mangabolt:
-	go run . https://mangabolt.com/manga/aoku-somero/ 28
+	go run . https://mangabolt.com/series/tdiuSQNfk5ezFYWjkec4oCzB/wind-breaker-nii-satoru 20
 
 grabber/mangakulesi:
 	go run . https://mangakulesi.com/manga/olumcul-ask-deneyimi 29
@@ -1644,7 +1686,7 @@ grabber/komikstation:
 grabber/mangavault:
 	go run . https://mangavault.lat/manga/control-mental-f7d784 20
 grabber/mangaworld:
-	go run . https://www.mangaworld.mx/manga/1683/kingdom 400
+	go run . https://www.mangaworld.me/manga/1683/kingdom 400
 grabber/lagoonscans:
 	go run . https://lagoonscans.com/manga/crimson-reset/ 52
 grabber/lelmanga:
@@ -1668,7 +1710,7 @@ grabber/scanvf:
 grabber/anzmanga25:
 	go run . https://www.anzmanga25.com/manga/1cfg7v-kagurabachi 100
 grabber/onma:
-	go run . https://onma.top/manga/black-clover 300
+	go run . https://onma.me/manga/black-clover 300
 grabber/oremanga:
 	go run . https://www.oremanga.net/series/blue-lock/ 300
 grabber/thunderscans:
@@ -1696,6 +1738,8 @@ grabber/mistscans:
 # PlainHTML selector entries, no code: Madara, manhwaonline, Turkish and themesia markup
 grabber/afroditscans:
 	go run . https://afroditscans.com/manga/kont-un-gizli-hizmetcisi 1
+grabber/aquamanga:
+	go run . https://aquamanga.io/manga/legend-of-star-general/ 409
 grabber/hentai20:
 	go run . https://hentai20.io/manga/stop-smoking/ 1
 grabber/komikdewasa:
@@ -2095,9 +2139,6 @@ grabber/onlinechainsawmanmanga:
 grabber/orvmanhwa:
 	go run . https://orvmanhwa.online/omniscient-readers-viewpoint-manhwa-chapter-157/ 157
 
-grabber/plumacomics:
-	go run . https://plumacomics.com/manga/retorno-do-medico/ 75
-
 grabber/punchonemanga:
 	go run . https://w14.punchonemanga.com/ 121
 
@@ -2302,7 +2343,7 @@ grabber/ragnarokscanlation:
 	go run . https://ragnarokscanlation.org/series/mokushiroku-no-yonkishi/ 255
 
 grabber/rimacomiplus:
-	go run . https://rimacomiplus.jp/digitalmargaret/series/d83eefaea85ab 1
+	go run . https://rimacomiplus.jp/margaret/series/33f708485d4c5 1
 
 grabber/ruahapchanhday2:
 	go run . https://ruahapchanhday2.com/truyen/nhat-ky-suy-nghi-tieu-cuc/ 30
@@ -2425,7 +2466,10 @@ SMOKE_EXCLUDE += mangitto lilymanga mangaplus
 # 429, reset, 530, a non-blog page or a stalled origin from GitHub's runners, while they pass locally
 SMOKE_EXCLUDE += ler999 lonertl mangaailand mangadelsiglotvmanga mangabats legionscans asialotuss mangastep
 # headless-browser grabbers, kept off the runners (most for challenges they can't get past)
-SMOKE_EXCLUDE += comix mkissa templetoons mangafire toonz coffeemanga
+SMOKE_EXCLUDE += comix mkissa templetoons mangafire toonz toonx coffeemanga
+# 403 outside Japan: smoke-japan checks them from a runner there (smoke.yaml)
+SMOKE_JAPAN = asacomi bibibicomic bigcomics championcross comicgrowl comicroombase comicryu jnbooks comicride comici mangabang comirela gcomi hanayume hayacomic comicheros kansai kimicomi mangazegra mangabu mangalt nikkanspa namicomic piacomic rimacomiplus booklista takecomic younganimal youngchampion
+SMOKE_EXCLUDE += $(SMOKE_JAPAN)
 
 # every target of the grabber and grabber/html aggregates, read from this file
 # so a new site is one line there, minus SMOKE_EXCLUDE
@@ -2447,6 +2491,14 @@ SMOKE_SHARD = awk -v n=$(SHARDS) -v s=$(SHARD) 'NF && (NR - 1) % n == s - 1'
 smoke/list:
 	@list=$$($(SMOKE_PICK)) || exit 1; \
 	echo "$$list" | $(SMOKE_SHARD)
+
+# the SMOKE_JAPAN targets to check, one per line (TARGETS narrows them): smoke-japan's list
+smoke/japan:
+	@for t in $(if $(TARGETS),$(filter $(SMOKE_JAPAN),$(TARGETS)),$(SMOKE_JAPAN)); do echo $$t; done
+
+# TARGETS without the SMOKE_JAPAN ones, for the hosted job (which can't reach them)
+smoke/hosted:
+	@for t in $(filter-out $(SMOKE_JAPAN),$(TARGETS)); do echo $$t; done
 
 # runs each smoke/list target: grabber/<t> must leave CBZs that tools/verify-cbz accepts.
 # Appends "<t> pass|fail" to SMOKE_RESULTS and exits 1 at the end if any failed.

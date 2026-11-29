@@ -15,7 +15,8 @@ button, *Load* and *Settings*. (To open on the full window instead, turn off
 1. **Paste the series' URL** into the box (or use its *Paste* button). The
    series loads on its own once you paste or stop typing; *Load* or Enter
    loads it at once. The window then turns into the full app, with the URL box
-   at the top and the chapter list below it:
+   at the top and the chapter list below it. On mangafire.to, a volume link
+   opens the list on that volume, already selected:
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/02-loaded-dark.webp">
@@ -76,11 +77,12 @@ button, *Load* and *Settings*. (To open on the full window instead, turn off
    `[mul]`, and otherwise no tag is added; it needs *Series folders*), *Skip existing files* (chapters already in the folder aren't
    downloaded again), *Age check* with *I am over* 16 or 18 (titles a site
    rates above that age aren't loaded; off, every title loads; for now
-   zenko.online and senkuro.com publish a rating), the format (CBZ, CBR, Folder or EPUB; EPUB adds a *Reading
+   zenko.online and senkuro.com publish a rating), the format (CBZ, CBR, Folder, EPUB or PDF; EPUB and PDF add a *Reading
    direction*) and *Pack as*: *Chapters* (a file each), *Merged* (a chapter's
    parts in one file), *Volumes* (a file per volume) or *One file* (everything
    together). Under *Pages*, *Convert to JPEG* ticks *AVIF* (on by default,
-   and always on for EPUB, since readers can't show it) and *WebP*, and
+   and always on for EPUB, since readers can't show it) and *WebP* (both *AVIF*
+   and *WebP* are always on for PDF), and
    *Compress pages* saves a page as JPEG when that makes it smaller. *Skip
    pages* drops positions from every chapter (`2`, or `-1` for the last page).
    Under *Advanced* are the *Filename template*, the *JPEG quality* of every

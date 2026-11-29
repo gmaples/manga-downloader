@@ -136,6 +136,15 @@ func TestIdentifySiteOrder(t *testing.T) {
 		rows string
 	}{
 		{
+			name:   "lunatoons reader page",
+			origin: "https://lunatoons.net",
+			path:   "/rita-the-oracles-chosen-chapter-1",
+			routes: map[string]string{
+				"/rita-the-oracles-chosen-chapter-1": "lunatoons_reader.html",
+			},
+			want: (*Meowing)(nil),
+		},
+		{
 			name:   "themesia series page",
 			origin: "https://kingofshojo.com",
 			path:   "/manga/although-i-was-a-condemned-witch-everyone-dotes-on-me-after-regressing/",
@@ -449,7 +458,7 @@ func TestIdentifySiteOrder(t *testing.T) {
 		},
 		{
 			name:   "mangareadercms series page",
-			origin: "https://onma.top",
+			origin: "https://onma.me",
 			path:   "/manga/black-clover",
 			routes: map[string]string{
 				"/manga/black-clover": "mangareadercms_series.html",
@@ -458,7 +467,7 @@ func TestIdentifySiteOrder(t *testing.T) {
 		},
 		{
 			name:   "mangareadercms chapter page",
-			origin: "https://onma.top",
+			origin: "https://onma.me",
 			path:   "/manga/black-clover/391",
 			routes: map[string]string{
 				"/manga/black-clover/391": "mangareadercms_chapter.html",

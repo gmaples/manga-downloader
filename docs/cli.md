@@ -16,6 +16,10 @@ manga-downloader [flags] [url] [chapters]
   `1,3,5-10`, or `all` for every chapter. Leave it out and the tool asks
   whether to download the whole series, defaulting to "no"; `all` skips the
   question, as cron jobs and Docker runs without a terminal need.
+  On mangafire.to, a volume link with no range downloads that volume, without
+  the question; give a range, or `all`, for others. A volume link lists one
+  language's volumes, so `--language all` there means the linked volume's
+  language rather than every language.
 
 Arguments aren't positional, so `manga-downloader 1-50 [url]` works too.
 Chapters the site marks as locked (coins, early access or members-only) are
@@ -107,12 +111,22 @@ differ: some list the whole series, others only a handful of chapters. A URL
 points at one edition, and `--language` downloads another one instead
 (`--language en` on a Spanish URL downloads the English edition).
 
+Anime-Sama also lists **one edition per URL**: a series' scans, its specials or
+colour edition (`scan_special`, `scan_noir-et-blanc`...) and each language (`vf`,
+`va`) are separate lists. A series page downloads its first scan edition and
+names the others; paste an edition's URL for it, and `--language va` (or `en`)
+on a French URL downloads the English edition when the site has one.
+
 ## Bundling and output format
 
 `--bundle` packs every chapter you asked for into one file, with a folder per
 chapter inside, and `--format` picks what's written: CBZ (the default), CBR,
-EPUB, or `raw` for plain image folders. EPUB pages turn right to left unless
-`--reading-direction ltr` says otherwise.
+EPUB, PDF, or `raw` for plain image folders. EPUB pages turn right to left
+unless `--reading-direction ltr` says otherwise; for PDF, `--reading-direction`
+sets the viewer preference (`/Direction`) that orders two-page spreads in
+readers that honour it. PDF pages are sized at 1 pixel = 1 point (roughly
+50×74 cm for a typical scan, scaled down only above the 14,400 pt PDF 1.4
+limit).
 
 ~~~bash
 # all chapters in a single CBZ, one folder per chapter inside it
@@ -126,6 +140,9 @@ manga-downloader --format raw [url] 1-8
 
 # EPUB e-books, read left to right (western comics)
 manga-downloader --format epub --reading-direction ltr [url] 1-8
+
+# PDF files
+manga-downloader --format pdf [url] 1-8
 ~~~
 
 <picture>
@@ -144,8 +161,8 @@ manga-downloader --volumes 1-7/8-16 [url] 1-20
 ~~~
 
 That writes `Series Vol. 01 (1-7).cbz` and `Series Vol. 02 (8-16).cbz` (`.cbr`
-with `--format cbr`, `.epub` with `--format epub`), with a folder per chapter
-inside. The parentheses list the chapters in the file as runs of the site's list
+with `--format cbr`, `.epub` with `--format epub`, `.pdf` with `--format pdf`), with a folder per chapter
+inside (multi-chapter PDFs add chapter outline bookmarks). The parentheses list the chapters in the file as runs of the site's list
 (`(1-10,13-28)` when 11 and 12 aren't in the volume, `(1,3)` when 2 failed), so
 two groupings of one volume number don't collide. Chapters 17 to 20, outside
 every volume, get one file each. The chapters argument still picks what's
@@ -201,10 +218,15 @@ JPEG, by `--convert-images` and `--compress` alike. JPEG pages only shrink
 noticeably at a lower quality, so `--compress --jpeg-quality 70` is the setting
 to try on a JPEG-heavy site; at 90 most of them come out bigger and are kept.
 
-EPUB is the exception, since readers can't show AVIF at all: AVIF pages are
+EPUB is an exception, since readers can't show AVIF at all: AVIF pages are
 always converted for it, even with `--convert-images none`. A page an EPUB can't
 show (anything but JPEG, PNG, GIF or WebP, such as an AVIF that failed to convert)
 is left out with a warning instead of being kept.
+
+PDF converts both AVIF and WebP pages to JPEG automatically (even with
+`--convert-images none`), embeds JPEG directly and PNG/GIF losslessly
+(animated GIFs keep only their first frame), and skips unreadable pages with a
+warning.
 
 > [!NOTE]
 > The AVIF decoder is embedded as WebAssembly, so you don't need to install any
@@ -270,11 +292,13 @@ Volume files (`--volumes`) get their own default name while the template is
 left as is:
 
 ~~~
-{{.Series}} Vol. {{printf "%02d" .Volume}} ({{.Number}}){{if .Group}} [{{.Group}}]{{end}}{{if gt .Version 1}} v{{.Version}}{{end}}
+{{.Series}} Vol. {{printf "%02d" .Volume}}{{if .Number}} ({{.Number}}){{end}}{{if .Group}} [{{.Group}}]{{end}}{{if gt .Version 1}} v{{.Version}}{{end}}
 ~~~
 
 A custom template names them too, with `{{.Number}}` being the runs the volume
 holds (`1-7`, or `1-10,13-28` when it has a gap) and `{{.Title}}` `Vol. 01`.
+`{{.Number}}` is empty for a volume a site serves whole (a mangafire.to volume
+link), which holds no chapter numbers.
 
 `pad` zero-pads a number's whole part and keeps its decimals: `{{pad .Number 4}}`
 is `0005` for chapter 5 and `0010.5` for 10.5. This template, for instance,
@@ -441,8 +465,8 @@ the check.
 | `--output-dir`        | `-o`  | Folder to write the downloaded files to (created if missing)   | current folder |
 | `--bundle`            | `-b`  | Bundle all chapters into a single file                         | off            |
 | `--volumes`           |       | One file per volume: `auto`, `parts`, `1-7/8-16`               | off            |
-| `--format`            | `-f`  | Output format: `cbz`, `cbr`, `raw` or `epub`                   | `cbz`          |
-| `--reading-direction` |       | Page turn direction for EPUB: `rtl` (manga) or `ltr`           | `rtl`          |
+| `--format`            | `-f`  | Output format: `cbz`, `cbr`, `raw`, `epub` or `pdf`            | `cbz`          |
+| `--reading-direction` |       | Reading direction for EPUB (page turns) and PDF (two-page spreads): `rtl` or `ltr` | `rtl` |
 | `--filename-template` | `-t`  | Template for the file names                                    | [see File names](#file-names) |
 | `--language`          | `-l`  | Only download the specified language                           | site default   |
 | `--scanlator`         | `-s`  | Only download the specified scanlation group (or `all`)        | `all`          |
