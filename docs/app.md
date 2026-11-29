@@ -257,15 +257,14 @@ so Download carries on with it; nothing downloads by itself. *Load to resume*
 does the same for another series. Clear (the × in the URL box) takes them off
 the tab, and the next launch won't show them.
 
-The same list drops down from the URL box: click the arrow at its right end,
-or press ↓ in the box. Typing then narrows it by title or address, ↑ and ↓
-move through it, Enter (or a click) puts that series in the box and loads it,
-and Esc closes it. A new link can still be typed or pasted as before.
+The URL box's drop-down (step 1) reads `history.json` instead, the series
+loaded with their dates. A title `history.txt` rates 18+ shows masked there
+too.
 
 The clock icon beside the gear opens the list of past series. A series opens
 its page in your browser, and its site the site's home page; *Load* beside it
 puts the series in the URL box and loads it, as the drop-down does. Clear there
-empties the list.
+empties the list, and the drop-down's `history.json` with it.
 
 A title the site rates 18+ (zenko.online and senkuro.com give a rating) shows as
 *[Adult Title]* until you click it, which shows it until the app closes. The
