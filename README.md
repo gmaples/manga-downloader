@@ -47,6 +47,8 @@ Builds from this fork are numbered `vX.Y.Z-series-folders.N`, where X.Y.Z is
 the upstream release merged in, and each one is a git tag.
 [CHANGELOG.md](CHANGELOG.md) lists what each build changed; the latest is
 v25.3.0-series-folders.28.
+[FORK-FEATURES.md](FORK-FEATURES.md) maps which files hold the download groups
+and the marks, missing and dedupe, and which hooks reach them from upstream's files.
 
 What this fork adds:
 
