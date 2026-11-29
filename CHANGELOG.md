@@ -21,6 +21,26 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v26.0.0-series-folders.52 (2026-11-29): his series folders and history
+
+Branch `fork-library-1-adopt`, commit `2c09be2`, on master `4bda0dd` (not on
+the fork-split PRs #45 to #49). Step 1 of the Library mode build plan.
+
+- *Series folders* is now elboletaire's `--series-folder` (issue #531, item
+  3), on the command line too. The fork's *Guess language* switch is gone:
+  one-off downloads never guess a language. A series already in exactly one
+  `Title [xx]` folder from an earlier build keeps using it. A saved
+  `seriesFolders` setting carries over.
+- The URL box's drop-down is his: `history.json`, with each series' date
+  (item 5). `history.txt` keeps the clock button's list, the last session and
+  the [Adult Title] mask, which the drop-down still shows; the clock button's
+  Clear empties both.
+- `--delete-series` with `--series-folder` takes the series' folder.
+
+Checked live on the command line (mangadex): a download into `One Piece/`, a
+rerun reusing `One Piece [ca]/` with nothing fetched, and `--delete-series`
+from it. Not yet run on the Windows PC.
+
 ## v26.0.0-series-folders.47 (2026-11-29): final, except macOS
 
 Master `25194de`: upstream's master as of 2026-11-29 (`aa9a55d`, v26.0.0
