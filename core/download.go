@@ -32,6 +32,9 @@ const (
 // identified by its listing entry instead. Page events may arrive after
 // DownloadFailed for the same chapter, since pages still in flight finish.
 type Events interface {
+	// the fork's events (see download_fork.go)
+	forkEvents
+
 	// BundleStart is called in bundle mode, before any chapter is downloaded,
 	// with the page total the bundle will go through; it's called again when
 	// a chapter's download finds other pages, with the corrected total
@@ -44,24 +47,6 @@ type Events interface {
 	// directory (--skip-existing), before its pages are fetched (with its listing
 	// entry) or after the fetch when the name only came out then (fetched chapter)
 	Exists(listed grabber.Filterable, name string)
-	// Waiting is a chapter waiting for another copy of the program, which is
-	// downloading the same file into the same folder (see ClaimSuffix). It's
-	// followed by Exists when that copy saved it (with SkipExisting), or by
-	// the chapter's download.
-	Waiting(c *grabber.Chapter, name string)
-	// Correlating reports each step of the correlation of the output folder
-	// as it goes (see Series.Correlate), before Correlated
-	Correlating(p CorrelateProgress)
-	// Correlated reports what the correlation of the output folder found and
-	// did, once, before any chapter is fetched: with SkipExisting, when the
-	// chapters are packed one file each (not bundle, not volumes). A chapter
-	// whose number is in r.Have, or that another release of its number in
-	// this download covers, then gets Exists without being fetched.
-	Correlated(r *Correlation)
-	// ConfirmPermanent asks whether to delete n duplicate files (bytes in
-	// all) in dir for good, as dir's drive has no Recycle Bin. It blocks
-	// until answered; false keeps them.
-	ConfirmPermanent(dir string, n int, bytes int64) bool
 	// FilenameFailed reports a chapter whose filename couldn't be built
 	FilenameFailed(c *grabber.Chapter, err error)
 	// Fetching reports a chapter whose page list is about to be fetched, then
@@ -129,10 +114,6 @@ func (NoEvents) BundleStart(int64)                            {}
 func (NoEvents) FetchFailed(grabber.Filterable, error)        {}
 func (NoEvents) Skipped(*grabber.Chapter)                     {}
 func (NoEvents) Exists(grabber.Filterable, string)            {}
-func (NoEvents) Waiting(*grabber.Chapter, string)             {}
-func (NoEvents) Correlating(CorrelateProgress)                {}
-func (NoEvents) Correlated(*Correlation)                      {}
-func (NoEvents) ConfirmPermanent(string, int, int64) bool     { return false }
 func (NoEvents) FilenameFailed(*grabber.Chapter, error)       {}
 func (NoEvents) Fetching(grabber.Filterable)                  {}
 func (NoEvents) Fetched(grabber.Filterable, *grabber.Chapter) {}
@@ -391,22 +372,7 @@ func (s *Series) Download(ctx context.Context, chapters grabber.Filterables, ski
 		}
 	}
 
-	// the folder's duplicates go and the chapter numbers it holds aren't
-	// downloaded again (see Correlate); taking are the numbers this download
-	// takes, by the name of the release that takes them
-	var have, taking map[string]string
-	if s.settings.Dedupe && skipExisting && !bundle && volumeOf == nil && format != packer.FormatRaw {
-		dir := outDir
-		if dir == "" {
-			dir = "."
-		}
-		r, err := s.Correlate(dir, ev)
-		if err != nil {
-			notice.Warn("looking for duplicates in %s: %s", dir, err)
-		}
-		ev.Correlated(r)
-		have, taking = r.Have, map[string]string{}
-	}
+	have, taking := s.correlateFor(outDir, skipExisting, bundle, volumeOf != nil, format, ev)
 
 	// a bundle already in the output directory is skipped before anything is fetched
 	if bundle && skipExisting {
@@ -476,22 +442,13 @@ loop:
 		// checked before a slot is taken, so a skipped chapter costs no request;
 		// a volume's chapters are skipped only with their volume, see above
 		if skipExisting && !bundle && volumeOf[chap] == nil {
-			name, err := packer.ChapterName(s.Title, s.Site.GetFilenameTemplate(), format, grabber.ChapterOf(chap))
-			if err == nil && packer.Exists(outDir, name) {
+			if name, err := packer.ChapterName(s.Title, s.Site.GetFilenameTemplate(), format, grabber.ChapterOf(chap)); err == nil && packer.Exists(outDir, name) {
 				ev.Exists(chap, name)
 				continue
 			}
-			if have != nil {
-				num := numberOf(chap)
-				if file, ok := have[num]; ok {
-					ev.Exists(chap, file)
-					continue
-				}
-				if file, ok := taking[num]; ok {
-					ev.Exists(chap, file)
-					continue
-				}
-				taking[num] = name
+			if file, ok := s.alreadyHave(have, taking, format, chap); ok {
+				ev.Exists(chap, file)
+				continue
 			}
 		}
 		select {
