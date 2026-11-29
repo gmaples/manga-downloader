@@ -7,9 +7,10 @@ import { errorMessage, formatNumber } from './format';
 import { say } from './i18n';
 import type { T as Translator } from './i18n';
 import { T, useI18n } from './i18n/react';
-import { AlertIcon, CheckIcon, ChevronIcon, DownloadIcon, ErrorIcon, LinkIcon, LockIcon, RefreshIcon, SkipIcon, Spinner } from './icons';
+import { AlertIcon, ChevronIcon, LinkIcon, LockIcon, RefreshIcon } from './icons';
 import { Mascot } from './Mascot';
 import { MaskedTitle, useMask } from './Masked';
+import { ChapterMarkIcon, DownloadMissingButton, MarkCounts, useMarkLists } from './Marks';
 import { extendsSpan, moveActive, pickable, spanIndices } from './listKeys';
 import { hostOf } from './run';
 import type { Chapter, ChapterMark, State } from './types';
@@ -393,13 +394,7 @@ function ChapterList({
 
   // locked chapters can't be picked, so "all" and the count are of the others
   const selectable = useMemo(() => pickable(chapters).length, [chapters]);
-  // the chapters not saved yet, which one click downloads; offered once
-  // something of the series was saved or tried, as before that Download says it
-  const missing = useMemo(() => missingOf(chapters, marks), [chapters, marks]);
-  const tried = useMemo(() => marks.some((m) => m !== ''), [marks]);
-  // the second line of the count: chapters with no file and chapters that failed
-  const absent = useMemo(() => absentOf(chapters, marks), [chapters, marks]);
-  const failed = useMemo(() => failedOf(chapters, marks), [chapters, marks]);
+  const { missing, tried, absent, failed } = useMarkLists(chapters, marks);
   const litSet = useMemo(
     () => new Set(lit === 'missing' ? absent : lit === 'failed' ? failed : []),
     [lit, absent, failed],
@@ -472,47 +467,17 @@ function ChapterList({
           <p aria-live="polite">
             <T k="chapters.selected" values={{ selected: state.selectedCount, total: selectable }} />
           </p>
-          {marks.length === chapters.length && chapters.length > 0 && (
-            <p className="count-states">
-              <button
-                type="button"
-                className={`count-link${lit === 'missing' ? ' lit' : ''}`}
-                disabled={disabled || absent.length === 0}
-                title={t('chapters.pickMissingHint')}
-                onClick={() => pick('missing', absent)}
-              >
-                {t('chapters.missingCount', { count: absent.length })}
-              </button>
-              <span className="dot" aria-hidden="true">
-                ·
-              </span>
-              <button
-                type="button"
-                className={`count-link failed${lit === 'failed' ? ' lit' : ''}`}
-                disabled={disabled || failed.length === 0}
-                title={t('chapters.pickFailedHint')}
-                onClick={() => pick('failed', failed)}
-              >
-                {t('chapters.failedCount', { count: failed.length })}
-              </button>
-              {onDeleteSeries && (
-                <>
-                  <span className="dot" aria-hidden="true">
-                    ·
-                  </span>
-                  <button
-                    type="button"
-                    className="count-link danger"
-                    disabled={disabled || tried === false}
-                    title={t('chapters.delete.hint')}
-                    onClick={onDeleteSeries}
-                  >
-                    {t('chapters.delete.button')}
-                  </button>
-                </>
-              )}
-            </p>
-          )}
+          <MarkCounts
+            chapters={chapters}
+            marks={marks}
+            absent={absent}
+            failed={failed}
+            lit={lit}
+            tried={tried}
+            disabled={disabled}
+            onPick={pick}
+            onDeleteSeries={onDeleteSeries}
+          />
         </div>
         <div className="toolbar-buttons">
           <button
@@ -531,17 +496,13 @@ function ChapterList({
           >
             {t('common.none')}
           </button>
-          {tried && missing.length > 0 && (
-            <button
-              type="button"
-              className="btn primary small download-missing"
-              disabled={disabled}
-              title={t('chapters.downloadMissingHint')}
-              onClick={() => onDownloadMissing().catch(fail)}
-            >
-              <DownloadIcon size={13} /> {t('chapters.downloadMissing', { count: missing.length })}
-            </button>
-          )}
+          <DownloadMissingButton
+            tried={tried}
+            missing={missing}
+            disabled={disabled}
+            onDownloadMissing={onDownloadMissing}
+            onError={fail}
+          />
         </div>
         <RangeForm
           text={rangeText}
@@ -715,82 +676,6 @@ function ChapterList({
 /** A chapter's checkbox: greyed out for a locked chapter, which can't be picked */
 export function ChapterBox({ on, locked }: { on: boolean; locked: boolean }) {
   return <span className={`box${on ? ' on' : ''}${locked ? ' disabled' : ''}`} aria-hidden="true" />;
-}
-
-/**
- * A chapter's mark, beside its checkbox: what became of it (see ChapterMark),
- * with its note, the file it is in the folder as or why it failed, on hover
- */
-export function ChapterMarkIcon({ mark, note = '' }: { mark: ChapterMark; note?: string }) {
-  const { t } = useI18n();
-  let icon;
-  let label;
-  switch (mark) {
-    case 'done':
-      icon = <CheckIcon size={14} />;
-      label = t('chapters.mark.done');
-      break;
-    case 'downloading':
-      icon = <Spinner size={12} />;
-      label = t('chapters.mark.downloading');
-      break;
-    case 'queued':
-      icon = null;
-      label = t('chapters.mark.queued');
-      break;
-    case 'failed':
-      icon = <ErrorIcon size={14} />;
-      label = t('chapters.mark.failed');
-      break;
-    case 'cancelled':
-      icon = <SkipIcon size={14} />;
-      label = t('chapters.mark.cancelled');
-      break;
-    default:
-      return <span className="mark" aria-hidden="true" />;
-  }
-  if (note !== '') {
-    label = `${label}: ${note}`;
-  }
-  return (
-    <span className={`mark mark-${mark}`} role="img" title={label} aria-label={label}>
-      {icon}
-    </span>
-  );
-}
-
-/**
- * The indices of the chapters not saved yet (no mark, failed or cancelled), as the backend's
- * DownloadMissing picks them: not the ones on their way, and no locked one
- */
-export function missingOf(chapters: Chapter[], marks: ChapterMark[]): number[] {
-  if (marks.length !== chapters.length) {
-    return [];
-  }
-  return chapters
-    .filter((c) => {
-      const m = marks[c.index];
-      return !c.locked && (m === '' || m === 'failed' || m === 'cancelled');
-    })
-    .map((c) => c.index);
-}
-
-/** The indices of the chapters with no file and no other mark: not in the folder, not saved, not tried */
-export function absentOf(chapters: Chapter[], marks: ChapterMark[]): number[] {
-  if (marks.length !== chapters.length) {
-    return [];
-  }
-  return chapters.filter((c) => !c.locked && marks[c.index] === '').map((c) => c.index);
-}
-
-/** The indices of the chapters whose download failed or was cancelled */
-export function failedOf(chapters: Chapter[], marks: ChapterMark[]): number[] {
-  if (marks.length !== chapters.length) {
-    return [];
-  }
-  return chapters
-    .filter((c) => !c.locked && (marks[c.index] === 'failed' || marks[c.index] === 'cancelled'))
-    .map((c) => c.index);
 }
 
 /** A range box with only blanks in it has nothing to apply, so Enter does nothing there */

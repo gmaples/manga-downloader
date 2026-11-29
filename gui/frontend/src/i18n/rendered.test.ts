@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Api } from '../api';
 import { ActivityPanel } from '../ActivityPanel';
+import { GroupCountsLine, RestartButtons, RestartRowButton } from '../ActivityRestart';
 import { App } from '../App';
 import { BrowserAlert } from '../BrowserAlert';
 import { ChapterPanel } from '../ChapterPanel';
@@ -12,6 +13,7 @@ import { PermanentDialog } from '../PermanentDialog';
 import { HistoryDialog, HistoryRow } from '../HistoryDialog';
 import { Check, SelectField, Segmented, Switch, TextField } from '../fields';
 import { LogDrawer, StatusBar } from '../LogPanel';
+import { ChapterMarkIcon, DownloadMissingButton, MarkCounts } from '../Marks';
 import { MaskedTitle } from '../Masked';
 import { UrlHistoryButton, UrlHistoryList, type UrlHistory } from '../UrlHistory';
 import { createMockApi, type MockSetup } from '../mock';
@@ -160,6 +162,71 @@ function components({ state, chapters, selected, log }: Snapshot): Screen[] {
         onError: noop,
       }),
     },
+    // each renders only what it has something to say about
+    ...(chapters.length === 0
+      ? []
+      : [
+          {
+            file: 'Marks.tsx',
+            name: 'MarkCounts',
+            element: createElement(MarkCounts, {
+              chapters,
+              marks: chapters.map((_, i) => (i % 2 === 0 ? 'failed' : '')),
+              absent: chapters.filter((_, i) => i % 2 === 1).map((c) => c.index),
+              failed: chapters.filter((_, i) => i % 2 === 0).map((c) => c.index),
+              lit: null,
+              tried: true,
+              disabled: false,
+              onPick: noop,
+              onDeleteSeries: noop,
+            }),
+          },
+        ]),
+    {
+      file: 'Marks.tsx',
+      name: 'DownloadMissingButton',
+      element: createElement(DownloadMissingButton, {
+        tried: true,
+        missing: [0],
+        disabled: false,
+        onDownloadMissing: later,
+        onError: noop,
+      }),
+    },
+    { file: 'Marks.tsx', name: 'ChapterMarkIcon', element: createElement(ChapterMarkIcon, { mark: 'cancelled' }) },
+    ...state.groups.flatMap((g) => [
+      ...((g.unfinished ?? 0) > 0 || (g.restored && g.jobs.some((j) => j.state === 'todo'))
+        ? [
+            {
+              file: 'ActivityRestart.tsx',
+              name: 'RestartButtons',
+              element: createElement(RestartButtons, { group: g, busy: false, onResume: noop, onRestart: noop }),
+            },
+          ]
+        : []),
+      ...(g.run.bundle || g.jobs.length === 0
+        ? []
+        : [
+            {
+              file: 'ActivityRestart.tsx',
+              name: 'GroupCountsLine',
+              element: createElement(GroupCountsLine, { group: g }),
+            },
+          ]),
+      ...g.jobs
+        .filter((job) => job.restart && job.key)
+        .map((job) => ({
+          file: 'ActivityRestart.tsx',
+          name: 'RestartRowButton',
+          element: createElement(RestartRowButton, {
+            job,
+            title: job.title,
+            mask: (x: string) => x,
+            busy: false,
+            onRestart: noop,
+          }),
+        })),
+    ]),
     {
       file: 'OptionsPanel.tsx',
       name: 'OptionsPanel',

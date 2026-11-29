@@ -5,16 +5,13 @@ import { CATALOG, createT } from './i18n';
 import { I18nProvider } from './i18n/react';
 import {
   ChapterBox,
-  ChapterMarkIcon,
   ChapterPanel,
   ChapterTitle,
   RangeForm,
   canApplyRange,
   partsCount,
-  missingOf,
-  absentOf,
-  failedOf,
 } from './ChapterPanel';
+import { ChapterMarkIcon, absentOf, failedOf, missingOf } from './Marks';
 import { createMockApi } from './mock';
 
 const LOCKED_HINT = createT('en')('chapters.locked');
