@@ -16,9 +16,10 @@
 import { say } from './i18n';
 import { useI18n } from './i18n/react';
 import { jobFraction, jobShortStatus, jobStatus, summaryHeadline, summarySentence } from './format';
-import { AlertIcon, CheckIcon, ErrorIcon, FolderIcon, PackageIcon, RefreshIcon, SkipIcon, Spinner, TodoIcon, XIcon } from './icons';
+import { AlertIcon, CheckIcon, ErrorIcon, FolderIcon, PackageIcon, SkipIcon, Spinner, TodoIcon, XIcon } from './icons';
+import { GroupCountsLine, RestartButtons, RestartRowButton } from './ActivityRestart';
 import { MaskedTitle, useMask } from './Masked';
-import { groupCounts, isActive, overallProgress, summaryTone } from './run';
+import { isActive, overallProgress, summaryTone } from './run';
 import type { Group, Job, State, Summary } from './types';
 import { useVirtualList } from './virtual';
 
@@ -90,35 +91,13 @@ function GroupSection({
 }) {
   const { t } = useI18n();
   const mask = useMask(group.title, group.adult);
-  const todo = group.restored && group.jobs.some((j) => j.state === 'todo');
   return (
     <section className="run-group" aria-label={mask(group.title)}>
       <div className="run-group-head">
         <h3 className="run-group-title" title={mask(group.title)}>
           <MaskedTitle title={group.title} adult={group.adult} />
         </h3>
-        {(group.unfinished ?? 0) > 0 && (
-          <button
-            type="button"
-            className="btn small restart-all"
-            title={t('activity.restartAllLabel')}
-            disabled={busy}
-            onClick={() => onRestart('')}
-          >
-            <RefreshIcon size={13} /> {t('activity.restartAll', { count: group.unfinished ?? 0 })}
-          </button>
-        )}
-        {todo && (
-          <button
-            type="button"
-            className="btn small"
-            title={t('activity.resumeLabel')}
-            disabled={busy}
-            onClick={onResume}
-          >
-            {t('activity.resume')}
-          </button>
-        )}
+        <RestartButtons group={group} busy={busy} onResume={onResume} onRestart={onRestart} />
         {group.running && (
           // aria-disabled, not disabled: a disabled button drops its focus
           <button
@@ -146,54 +125,6 @@ function GroupSection({
           <JobList group={group} multi={multi} mask={mask} busy={busy} onRestart={onRestart} />
         ))}
     </section>
-  );
-}
-
-/** The header's counts: what became of the group's chapters, and the duplicates it removed */
-function GroupCountsLine({ group }: { group: Group }) {
-  const { t } = useI18n();
-  if (group.run.bundle) {
-    return null;
-  }
-  const c = groupCounts(group);
-  const parts: string[] = [];
-  if (c.active > 0) parts.push(t('activity.count.active', { count: c.active }));
-  if (c.queued > 0) parts.push(t('activity.count.queued', { count: c.queued }));
-  if (c.saved > 0) parts.push(t('activity.count.saved', { count: c.saved }));
-  if (c.had > 0) parts.push(t('activity.count.had', { count: c.had }));
-  if (c.skipped > 0) parts.push(t('activity.count.skipped', { count: c.skipped }));
-  if (c.failed > 0) parts.push(t('activity.count.failed', { count: c.failed }));
-  if (c.todo > 0) parts.push(t('activity.count.todo', { count: c.todo }));
-  if (parts.length > 0) {
-    parts.unshift(group.running ? t('activity.thisRun') : group.restored ? t('activity.restored') : t('activity.lastRun'));
-  }
-  const cleanup = group.cleanup;
-  const status = group.status;
-  if (parts.length === 0 && status == null && (cleanup == null || cleanup.removed + cleanup.failed + (cleanup.kept ?? 0) === 0)) {
-    return null;
-  }
-  return (
-    <div className="run-group-counts small">
-      {status != null && (
-        <p className="run-group-status" role="status">
-          <Spinner size={12} /> {say(t, status, status.text)}
-        </p>
-      )}
-      {parts.length > 0 && <p className="muted">{parts.join(' · ')}</p>}
-      {cleanup != null && cleanup.removed > 0 && (
-        <p className="muted">
-          {cleanup.permanent
-            ? t('activity.cleanupPermanent', { count: cleanup.removed, size: cleanup.bytes })
-            : t('activity.cleanup', { count: cleanup.removed, size: cleanup.bytes })}
-        </p>
-      )}
-      {cleanup != null && (cleanup.kept ?? 0) > 0 && (
-        <p className="muted">{t('activity.cleanupKept', { count: cleanup.kept ?? 0 })}</p>
-      )}
-      {cleanup != null && cleanup.failed > 0 && (
-        <p className="error-text">{t('activity.cleanupFailed', { count: cleanup.failed })}</p>
-      )}
-    </div>
   );
 }
 
@@ -361,18 +292,7 @@ export function JobRow({
           <span className="job-title">{title}</span>
           {job.tags && <span className="job-tags">{job.tags}</span>}
           <span className="job-status">{jobShortStatus(job, t, lang)}</span>
-          {job.restart && job.key && (
-            <button
-              type="button"
-              className="btn ghost small icon-only job-restart"
-              aria-label={t('activity.restartRow', { title: mask(title) })}
-              title={t('activity.restartRow', { title: mask(title) })}
-              disabled={busy}
-              onClick={() => onRestart(job.key ?? '')}
-            >
-              <RefreshIcon size={13} />
-            </button>
-          )}
+          <RestartRowButton job={job} title={title} mask={mask} busy={busy} onRestart={onRestart} />
         </div>
         {job.state === 'failed' || job.state === 'skipped' || job.state === 'todo' ? (
           <span className="job-reason">{mask(say(t, job.reasonMsg, job.reason))}</span>
