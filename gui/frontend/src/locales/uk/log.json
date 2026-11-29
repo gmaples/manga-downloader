@@ -16,6 +16,8 @@
   "loaded_few": "Відкрито {{title}}: {{count}} розділи",
   "loaded_many": "Відкрито {{title}}: {{count}} розділів",
   "loaded_other": "Відкрито {{title}}: {{count}} розділу",
+  "linked": "Вибрано {{label}}, на який веде посилання",
+  "linkedMissing": "Тому з посилання немає в цьому списку (інша мова або він закритий?), тож нічого не вибрано",
   "downloading_one": "Завантаження {{count}} розділу серії {{title}}",
   "downloading_few": "Завантаження {{count}} розділів серії {{title}}",
   "downloading_many": "Завантаження {{count}} розділів серії {{title}}",

@@ -438,3 +438,29 @@ func TestOnlyAMinimizedWindowIsRestored(t *testing.T) {
 		t.Error("needsRestore(nil) = true")
 	}
 }
+
+// a puzzle raises the window's alert at once, even in a window reused for
+// a later page, instead of after the first slow-render notice
+func TestPuzzleRaisesAttentionAtOnce(t *testing.T) {
+	_, _ = withFake(t)
+	got := attentions(t)
+	RequireVisible("example.com")
+
+	// the window a site needs opens off the screen, so its first load doesn't
+	// greet the user: only the puzzle raises the alert (and shows the window)
+	if err := run(ok); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(func(_ context.Context, h hooks) error {
+		h.attention()
+		if as := got(); !equalBools(actives(as), []bool{true}) {
+			t.Errorf("attentions during the puzzle = %+v, want it raised at once", as)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if as := got(); !equalBools(actives(as), []bool{true, false}) {
+		t.Errorf("attentions = %+v, want the puzzle raised then ended with its load", as)
+	}
+}

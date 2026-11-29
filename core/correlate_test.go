@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elboletaire/manga-downloader/packer"
 	"github.com/elboletaire/manga-downloader/trash"
 )
 
@@ -253,3 +254,18 @@ type progressEvents struct {
 }
 
 func (e progressEvents) Correlating(p CorrelateProgress) { e.f(p) }
+
+// each output format's files are the ones the folder is checked for: a PDF
+// run must not take a CBZ of the same chapter for its file
+func TestExtOfEveryFormat(t *testing.T) {
+	for format, want := range map[string]string{
+		packer.FormatCBZ:  ".cbz",
+		packer.FormatCBR:  ".cbr",
+		packer.FormatEPUB: ".epub",
+		packer.FormatPDF:  ".pdf",
+	} {
+		if got := extOf(format); got != want {
+			t.Errorf("extOf(%q) = %q, want %q", format, got, want)
+		}
+	}
+}
