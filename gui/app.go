@@ -246,6 +246,8 @@ type State struct {
 	// FilenameTemplateWarning what is wrong with the current one, "" when nothing
 	FilenameTemplateDefault string `json:"filenameTemplateDefault"`
 	FilenameTemplateWarning string `json:"filenameTemplateWarning"`
+	// Library is the library's updates, for the Library tab
+	Library LibraryStatusDTO `json:"library"`
 }
 
 // VolumesDTO is the Volumes box ("" for the site's own volumes), the site's
@@ -386,6 +388,7 @@ func (a *App) State() State {
 		Jobs:               []JobDTO{},
 		Summary:            summaryDTO(c.Summary()),
 		Options:            optionsOf(c.Settings()),
+		Library:            libraryStatusDTO(c.LibraryStatus()),
 		Prefs:              c.Prefs(),
 		Version:            a.version,
 		ReleaseURL:         releaseURL(a.tag),

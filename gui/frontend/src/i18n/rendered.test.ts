@@ -8,6 +8,8 @@ import { BrowserAlert } from '../BrowserAlert';
 import { ChapterPanel } from '../ChapterPanel';
 import { DownloadDock } from '../DownloadDock';
 import { Check, SelectField, Segmented, Switch, TextField } from '../fields';
+import { LibraryView } from '../LibraryPanel';
+import { sampleLibrary } from '../LibraryPanel.test-data';
 import { LogDrawer, StatusBar } from '../LogPanel';
 import { createMockApi, type MockSetup } from '../mock';
 import { OptionsPanel } from '../OptionsPanel';
@@ -253,6 +255,27 @@ function components({ state, chapters, selected, log }: Snapshot): Screen[] {
       element: createElement(Check, { label: t('common.all'), checked: false, onChange: noop }),
     },
   ];
+  // the list, and the list with the first entry's form open
+  for (const editing of ['', sampleLibrary.entries[0].key]) {
+    list.push({
+      file: 'LibraryPanel.tsx',
+      name: editing === '' ? 'LibraryView' : 'LibraryView editing',
+      element: createElement(LibraryView, {
+        lib: sampleLibrary,
+        error: '',
+        loadedURL: state.loaded ? state.url : '',
+        editing,
+        onAdd: noop,
+        onAddURL: async () => true,
+        onUpdate: noop,
+        onStop: noop,
+        onSave: noop,
+        onRemove: noop,
+        onShowFile: noop,
+        onLoad: noop,
+      }),
+    });
+  }
   if (state.update?.oneClick) {
     list.push({
       file: 'UpdateDialog.tsx',

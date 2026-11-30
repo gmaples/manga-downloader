@@ -123,6 +123,14 @@ export const TrashIcon = icon(
   </>,
 );
 
+export const BooksIcon = icon(
+  <>
+    <path d="M4 4h4v16H4z" />
+    <path d="M10 4h4v16h-4z" />
+    <path d="m16 5 3.5-1 2.5 15.5-3.5 1z" />
+  </>,
+);
+
 export const SlidersIcon = icon(
   <>
     <path d="M4 6h10" />

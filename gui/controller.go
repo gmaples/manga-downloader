@@ -276,6 +276,9 @@ type Controller struct {
 	stats    runStats
 	summary  *Summary
 	log      []LogLine
+
+	// lib is the Library tab's updates (see UpdateLibrary)
+	lib libraryState
 }
 
 // NewController returns a controller that works on its own copy of settings
@@ -666,13 +669,9 @@ func (c *Controller) listingFor(url string, s *grabber.Settings, reuse grabber.S
 	if site != nil {
 		setSiteSettings(site, s)
 	} else {
-		var siteErrs []error
-		site, siteErrs = c.identify(url, s)
-		for _, err := range siteErrs {
-			c.addMsg(LogWarn, msg("log.siteCheck", map[string]any{"reason": err.Error()}))
-		}
-		if site == nil {
-			return nil, nil, uiErr("errors.siteUnknown", nil, nil)
+		var err error
+		if site, err = c.identifySite(url, s); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -685,6 +684,19 @@ func (c *Controller) listingFor(url string, s *grabber.Settings, reuse grabber.S
 	c.mu.Unlock()
 
 	return listing, site, nil
+}
+
+// identifySite finds the site of url, logging the checks that failed
+func (c *Controller) identifySite(url string, s *grabber.Settings) (grabber.Site, error) {
+	site, siteErrs := c.identify(url, s)
+	for _, err := range siteErrs {
+		c.addMsg(LogWarn, msg("log.siteCheck", map[string]any{"reason": err.Error()}))
+	}
+	if site == nil {
+		return nil, uiErr("errors.siteUnknown", nil, nil)
+	}
+
+	return site, nil
 }
 
 // setSiteSettings points a site at the settings it reads from, as the
@@ -1391,25 +1403,8 @@ func (c *Controller) Start() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
 	c.running = true
-	c.rng = bundleRange(numbers, selected)
-	c.runinfo = RunInfo{Chapters: len(chapters), Bundle: c.settings.Bundle, Volumes: volumes, Parts: parts, Rows: rows}
 	c.cancelling = false
-	c.jobs = nil
-	c.byChap = map[*grabber.Chapter]*Job{}
-	c.failedC = map[*grabber.Chapter]bool{}
-	c.byVolume = map[*core.Volume]*Job{}
-	c.listedVol = map[grabber.Filterable]*Job{}
-	c.chapVol = map[*grabber.Chapter]*Job{}
-	c.fetching = map[grabber.Filterable]*Job{}
-	c.bundle = nil
-	c.stats = runStats{}
-	c.summary = nil
-	if c.settings.Bundle {
-		c.bundle = &Job{}
-		c.bundle.setTitle(msg("job.title.bundle", map[string]any{"range": c.rng}))
-		c.bundle.setStatus(msg("job.phase.gathering", nil))
-		c.jobs = append(c.jobs, c.bundle)
-	}
+	c.resetRunLocked(c.settings.Bundle, bundleRange(numbers, selected), RunInfo{Chapters: len(chapters), Bundle: c.settings.Bundle, Volumes: volumes, Parts: parts, Rows: rows})
 	series := c.series
 	settings := c.settings
 	rng := c.rng
@@ -1429,17 +1424,52 @@ func (c *Controller) Start() error {
 	return nil
 }
 
+// resetRunLocked readies the rows and counts for a run of rng, with info
+// (see Start); a bundle starts with its row. The caller holds c.mu.
+func (c *Controller) resetRunLocked(bundle bool, rng string, info RunInfo) {
+	c.rng = rng
+	c.runinfo = info
+	c.jobs = nil
+	c.byChap = map[*grabber.Chapter]*Job{}
+	c.failedC = map[*grabber.Chapter]bool{}
+	c.byVolume = map[*core.Volume]*Job{}
+	c.listedVol = map[grabber.Filterable]*Job{}
+	c.chapVol = map[*grabber.Chapter]*Job{}
+	c.fetching = map[grabber.Filterable]*Job{}
+	c.bundle = nil
+	c.stats = runStats{}
+	c.summary = nil
+	if bundle {
+		c.bundle = &Job{}
+		c.bundle.setTitle(msg("job.title.bundle", map[string]any{"range": c.rng}))
+		c.bundle.setStatus(msg("job.phase.gathering", nil))
+		c.jobs = append(c.jobs, c.bundle)
+	}
+}
+
 // run is the download goroutine
 func (c *Controller) run(ctx context.Context, series *core.Series, settings *grabber.Settings, chapters grabber.Filterables, skip []ranges.Range, rng string) {
 	file, err := series.Download(ctx, chapters, skip, rng, events{c})
-	var serr *core.SettingError
 
 	c.mu.Lock()
 	defer func() {
 		c.mu.Unlock()
 		c.emit()
 	}()
+	c.summarizeLocked(series, file, err)
+	c.running = false
+	// released under the lock, in the same step that clears running: once
+	// running is false a new Start may replace c.cancel
+	if c.cancel != nil {
+		c.cancel()
+		c.cancel = nil
+	}
+}
 
+// summarizeLocked ends the rows of the run of series that Download ended
+// with file and err, and keeps its summary. The caller holds c.mu.
+func (c *Controller) summarizeLocked(series *core.Series, file string, err error) *Summary {
+	var serr *core.SettingError
 	s := &Summary{
 		Dir:      series.Dir(),
 		Bundled:  c.bundle != nil,
@@ -1504,13 +1534,8 @@ func (c *Controller) run(ctx context.Context, series *core.Series, settings *gra
 		c.bundle.clearStatus()
 	}
 	c.summary = s
-	c.running = false
-	// released under the lock, in the same step that clears running: once
-	// running is false a new Start may replace c.cancel
-	if c.cancel != nil {
-		c.cancel()
-		c.cancel = nil
-	}
+
+	return s
 }
 
 // Cancel stops the run from starting new chapters. Chapters already in
@@ -1523,6 +1548,8 @@ func (c *Controller) Cancel() {
 		c.cancelling = true
 		c.appendMsgLocked(LogInfo, msg("log.cancelling", nil))
 	}
+	// a library update stops after the series updating
+	c.stopLibraryLocked()
 	c.mu.Unlock()
 	if first {
 		cancel()

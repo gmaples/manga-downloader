@@ -1,7 +1,7 @@
 # Desktop app guide
 
-How to use the app, step by step, with its settings and the update check at the
-end. For installing it see the [README](../README.md#installing-the-desktop-app).
+How to use the app, step by step, then its Library tab, with its settings and
+the update check at the end. For installing it see the [README](../README.md#installing-the-desktop-app).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/01-start-dark.webp">
@@ -131,6 +131,52 @@ Sites whose image servers limit the request rate get lower limits on their own.
 
 Downloads go through the proxy in `HTTPS_PROXY` or `HTTP_PROXY` when the app is
 started with one set, as on the [command line](cli.md#environment-variables).
+
+## Library
+
+The Library tab, beside Options and Activity, keeps a list of series up to
+date. The list is `series.yaml` next to `gui.json`, the same file
+`manga-downloader library` reads (see the CLI guide's [Library](cli.md#library)
+section for its format and keys), so the app and the command line share it.
+
+- **Add this series** adds the loaded series, with the language and
+  scanlation group it was loaded with. The URL field at the end of the list
+  adds a series by its URL alone, without loading it first. A series already
+  in the list can't be added twice; one url in another language can be listed
+  by hand as an entry of its own, with its own `output-dir` (see the CLI
+  guide).
+- **Update all** downloads what's missing of every series in the list, one
+  after another; **Update** on a row does the same for that series alone.
+  The series updating is the window's download: its chapters show in the
+  Activity tab, every chapter it doesn't have yet saved into its own folder,
+  and the window loads or downloads nothing else until the list ends.
+  **Stop** (or *Cancel*) stops the series updating, and the ones waiting
+  don't start.
+- **Edit** opens a row's options as fields named like the keys of
+  `series.yaml` (`language`, `scanlator`, `format`, `output-dir`, `volumes`,
+  and any other key from the list below them). An empty field takes the key
+  out. **Save** writes only the fields you changed, so a value written into
+  the entry while the form was open (by hand, say) stays. **Remove** takes the
+  series out of the list; its files stay. Either changes only that entry's
+  lines: the file's comments, order and spacing stay as they were.
+- Each row shows the series' folder and how its last update went this
+  session ("12 saved, 3 already there, 1 failed"), or why it failed. A row
+  whose options don't work (a typo in a key, a value of the wrong kind) says
+  why, in the window's language, and only its update fails, without fetching
+  anything; the other rows update as usual.
+
+A series starts from the app's options (format, file name template, image
+conversion, compression, JPEG quality, reading direction, browser window),
+without what belongs to the loaded series: language, scanlation group,
+volumes, *Pack as* and skipped pages come only from `series.yaml`. Its
+`defaults` come next, then the series' own keys. Series folders and *Skip
+existing files* are always on. With no `output-dir` in `defaults` or the
+entry, a series saves into a *Manga Downloader* folder inside the app's output
+folder.
+
+The tab reads `series.yaml` again whenever it shows, the window gets the
+focus back, or an update changes, so an edit made by hand while the app is
+open shows at once and is never written over. *Show file* opens its folder.
 
 ## Settings and the update check
 

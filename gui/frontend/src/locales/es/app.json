@@ -4,7 +4,8 @@
   "tabs": {
     "label": "Panel lateral",
     "options": "Opciones",
-    "activity": "Actividad"
+    "activity": "Actividad",
+    "library": "Biblioteca"
   },
   "download": "Descarga",
   "running": "en curso",

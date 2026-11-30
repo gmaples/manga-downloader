@@ -5,7 +5,7 @@
 import * as app from '../wailsjs/go/main/App';
 import { BrowserOpenURL, ClipboardGetText, EventsOn } from '../wailsjs/runtime/runtime';
 import type { LangPref } from './i18n';
-import type { Chapter, LogLine, Options, State } from './types';
+import type { Chapter, Library, LibraryRef, LogLine, Options, State } from './types';
 
 export type Unsubscribe = () => void;
 
@@ -55,6 +55,24 @@ export interface Api {
   setCheckUpdates(on: boolean): Promise<void>;
   /** Saves whether the window shows the simple view while nothing is loaded; a load started keeps the full one */
   setSimpleStart(on: boolean): Promise<void>;
+  // The Library tab's calls. The mock has no library, so they're optional, and
+  // the tab shows only where the backend has them (see App.tsx).
+  /** series.yaml as it is now, with how each series' last update this session went */
+  library?(): Promise<Library>;
+  /** Adds the loaded series to series.yaml, with the language and group it was loaded with */
+  libraryAdd?(): Promise<void>;
+  /** Adds url to series.yaml with no options of its own; the series doesn't have to be loaded */
+  libraryAddURL?(url: string): Promise<void>;
+  /** Changes the keys of changes in the entry, and only those ("" takes one out); the file's comments stay */
+  librarySet?(at: number, key: string, changes: Record<string, string>): Promise<void>;
+  /** Takes the entry out of series.yaml; its files stay */
+  libraryRemove?(at: number, key: string): Promise<void>;
+  /** Downloads what's missing of the entries of refs (every series for []), one after another, as the Activity tab's run */
+  libraryUpdate?(refs: LibraryRef[]): Promise<void>;
+  /** Stops the series updating, and starts none of the ones waiting */
+  libraryStop?(): Promise<void>;
+  /** Opens the folder of series.yaml in the file manager */
+  libraryShowFile?(): Promise<void>;
 
   // Pushes. Each returns a function that stops the callback.
   onState(cb: (s: State) => void): Unsubscribe;
@@ -126,6 +144,14 @@ export function createWailsApi(): Api {
     setSystemLocale: (locale) => app.SetSystemLocale(locale),
     setCheckUpdates: (on) => app.SetCheckUpdates(on),
     setSimpleStart: (on) => app.SetSimpleStart(on),
+    library: () => app.Library() as unknown as Promise<Library>,
+    libraryAdd: () => app.LibraryAdd(),
+    libraryAddURL: (url) => app.LibraryAddURL(url),
+    librarySet: (at, key, changes) => app.LibrarySet(at, key, changes),
+    libraryRemove: (at, key) => app.LibraryRemove(at, key),
+    libraryUpdate: (refs) => app.LibraryUpdate(refs),
+    libraryStop: () => app.LibraryStop(),
+    libraryShowFile: () => app.LibraryShowFile(),
 
     onState: (cb) => state.subscribe(cb),
     onChapters: (cb) => chapters.subscribe(cb),
