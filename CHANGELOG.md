@@ -21,6 +21,35 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v26.0.0-series-folders.56 (2026-11-30): Library mode, the #502 gaps
+
+Branch `library-suggestions`, on `fork-library-3-app` (PR #52). The
+suggestions for the gaps against elboletaire's #502, from the Library mode
+review, that Greg said yes to.
+
+- **Keys are the download flags:** `series.yaml` takes every download flag
+  but `--delete-series`, `--force` and `--version`, and reads each value with
+  the flag's own parser. The flags are registered in one place
+  (`downloadflags`), so a new flag is a key with no other code.
+- **Fork-only parts apart:** the folder-language guess is one call in
+  `core/library_fork.go`, and the fork's own flags (`--age`,
+  `--folder-language`, `--dedupe`) are in `downloadflags/flags_fork.go`, so
+  the upstream cut leaves them out without edits.
+- **A check that needs a person fails at once in the CLI:** `library` doesn't
+  open a browser window for a check a headless browser can't pass, or wait
+  on a puzzle. That series fails, naming the site, and the list goes on. The
+  app's Library tab still opens the window, since the app runs other
+  downloads at the same time.
+- **Progress bars:** the library command shows the download's bars on a
+  terminal, and plain lines in a pipe or a log.
+- **Docs:** a Library line in the README's features, a Docker example, and the
+  note that the image's `-o /downloads` wins over `defaults: output-dir`.
+
+Checked: upstream's `make test`, `make test/demo`, `make test/gui` and
+`make check/website` pass; the browser tests for the new switch run against
+a real Chromium; the CLI on a pseudo-terminal and the app's Library tab (the
+browser-bridge build) on the demo sites. Not run on a Windows PC yet.
+
 ## v26.0.0-series-folders.55 (2026-11-30): Library mode review fixes
 
 Branch `fork-library-3-app` (PR #52), after PR #45 was merged into master and
