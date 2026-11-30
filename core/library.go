@@ -29,32 +29,44 @@ type LibraryUpdate struct {
 // opened with (the entry's, see library.File.Settings), after PrepareLibrary.
 // skip is the settings' --skip-pages, from Validate.
 func (s *Series) UpdateLibrary(ctx context.Context, skip []ranges.Range, write func(lang string) error, ev Events) (LibraryUpdate, error) {
-	if ev == nil {
-		ev = NoEvents{}
-	}
 	s, chapters, u := s.PrepareLibrary(write)
 	if len(chapters) == 0 {
 		return u, nil
 	}
+	if _, err := s.DownloadLibrary(ctx, chapters, skip, &u, ev); err != nil && !errors.Is(err, ErrExists) {
+		return u, err
+	}
 
+	return u, nil
+}
+
+// DownloadLibrary is the download of a library update, with the series and
+// the chapters PrepareLibrary returned: every one of them (the range is all
+// of them), counted into u's Saved, Existing and Failed. It returns what
+// Download returns; a bundle already there (ErrExists) counts as existing,
+// not as a failure.
+func (s *Series) DownloadLibrary(ctx context.Context, chapters grabber.Filterables, skip []ranges.Range, u *LibraryUpdate, ev Events) (string, error) {
+	if ev == nil {
+		ev = NoEvents{}
+	}
 	c := &libraryCounter{Events: ev}
 	rng := AllChaptersRange(chapters).String()
-	_, err := s.Download(ctx, chapters, skip, rng, c)
+	file, err := s.Download(ctx, chapters, skip, rng, c)
 	u.Saved, u.Existing, u.Failed = int(c.saved.Load()), int(c.existing.Load()), int(c.failed.Load())
+	exists := errors.Is(err, ErrExists)
 	if s.settings.Bundle {
 		switch {
-		case errors.Is(err, ErrExists):
+		case exists:
 			u.Existing++
-			err = nil
 		case err == nil:
 			u.Saved++
 		}
 	}
-	if err != nil {
+	if err != nil && !exists {
 		u.Failed++
 	}
 
-	return u, err
+	return file, err
 }
 
 // PrepareLibrary is the start of a library update, before anything is
