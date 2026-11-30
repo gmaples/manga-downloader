@@ -122,6 +122,21 @@ func TestUpdateLibraryBundle(t *testing.T) {
 	}
 }
 
+// DownloadLibrary hands on Download's own result, so a renderer can show a
+// bundle already there as skipped, and still counts it as existing
+func TestDownloadLibraryBundleAlreadyThere(t *testing.T) {
+	series, site, _ := librarySeries(t, fakeChapter{number: 1, pages: 1})
+	site.Settings.Bundle = true
+	if _, err := series.UpdateLibrary(context.Background(), nil, nil, &recorder{}); err != nil {
+		t.Fatal(err)
+	}
+	prepared, chapters, u := series.PrepareLibrary(nil)
+	file, err := prepared.DownloadLibrary(context.Background(), chapters, nil, &u, &recorder{})
+	if !errors.Is(err, ErrExists) || file == "" || u.Existing != 1 || u.Failed != 0 || u.Saved != 0 {
+		t.Errorf("DownloadLibrary = %q, %v; update %+v, want ErrExists counted as existing", file, err, u)
+	}
+}
+
 // a second series of the same title in another language gets a folder of
 // its own, tagged with its language, instead of the first one's
 func TestUpdateLibrarySecondLanguageGetsItsOwnFolder(t *testing.T) {

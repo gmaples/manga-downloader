@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/elboletaire/manga-downloader/browser"
 	"github.com/elboletaire/manga-downloader/core"
+	"github.com/elboletaire/manga-downloader/downloadflags"
 	"github.com/elboletaire/manga-downloader/grabber"
 	"github.com/elboletaire/manga-downloader/notice"
 	"github.com/elboletaire/manga-downloader/packer"
@@ -195,45 +196,80 @@ func Run(cmd *cobra.Command, args []string) {
 	showLanguage := core.HasDuplicateChapterNumbers(chapters)
 	showGroup := core.HasGroupDuplicates(chapters)
 
+	run := showDownload(series.Title, settings.Range, settings.Bundle, showLanguage, showGroup, stopSignals, func(ev core.Events) (string, error) {
+		return series.Download(context.Background(), chapters, skipPages, settings.Range, ev)
+	})
+
+	// raised before anything was fetched: --volumes auto on a site without
+	// volumes, a volume filename template that doesn't work, or an output folder that can't be created
+	var serr *core.SettingError
+	if errors.As(run.err, &serr) {
+		exitSettingError(run.err)
+	}
+
+	if !settings.Bundle {
+		exit(run.code)
+	}
+
+	if errors.Is(run.err, core.ErrExists) {
+		// with the bars, the bundle's row already says skipped, like the chapters'
+		if !run.bars {
+			yellow("- skipping the bundle: %s already exists", run.file)
+		}
+		exit(0)
+	}
+	if run.err != nil {
+		red(run.err.Error())
+		exit(1)
+	}
+	if !run.bars || run.tuiErr != nil {
+		// unless the bars showed it: then say it in a line
+		fmt.Printf("- %s %s\n", color.GreenString("saved file"), color.HiBlackString(run.file))
+	}
+	// a bundle is packed without the chapters that failed
+	exit(run.code)
+}
+
+// shownRun is what a download shown by showDownload did
+type shownRun struct {
+	file string
+	err  error
+	// code is 1 when a chapter or a volume failed (see failCounter), else 0
+	code int
+	// bars is set when stdout is a terminal, so the run showed Bubble Tea
+	// bars; tuiErr is why they couldn't start, and the run went on without
+	// them
+	bars   bool
+	tuiErr error
+}
+
+// showDownload runs download, which downloads with the events it's given,
+// with the download command's progress display: on a terminal, Bubble Tea
+// interactive bars for title (rng and bundle head a bundle's row); else
+// (piped, CI, docker without -t) plain lines, one per chapter start, done or
+// failure. showLang and showGroup name a release by its language or group
+// too. A Ctrl+C on the bars ends the program (onInterrupt, with stopSignals).
+// The download command and the library command share it.
+func showDownload(title, rng string, bundle, showLang, showGroup bool, stopSignals func(), download func(core.Events) (string, error)) shownRun {
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
-		// Non-TTY (piped, CI, docker without -t): plain line-based output.
-		// No interactive bars; one line per chapter start/done/fail.
 		// Non-terminal output defaults to 80-column-equivalent logging.
 		releaseDl := browser.Hold()
 		defer releaseDl()
-		ev := &failCounter{Events: plainEvents{showLang: showLanguage, showGroup: showGroup}}
-		bundleFile, err := series.Download(context.Background(), chapters, skipPages, settings.Range, ev)
-		// raised before anything was fetched, so it's reported before the run's own exit
-		var serr *core.SettingError
-		if errors.As(err, &serr) {
-			exitSettingError(err)
-		}
-		if !settings.Bundle {
-			exit(ev.code())
-		}
-		if errors.Is(err, core.ErrExists) {
-			yellow("- skipping the bundle: %s already exists", bundleFile)
-			exit(0)
-		}
-		if err != nil {
-			red(err.Error())
-			exit(1)
-		}
-		fmt.Printf("- %s %s\n", color.GreenString("saved file"), color.HiBlackString(bundleFile))
-		// a bundle is packed without the chapters that failed
-		exit(ev.code())
+		ev := &failCounter{Events: plainEvents{showLang: showLang, showGroup: showGroup}}
+		file, err := download(ev)
+		return shownRun{file: file, err: err, code: ev.code()}
 	}
 
 	// TTY mode: Bubble Tea interactive progress bars.
 	// Background detection happens inside the model via tea.RequestBackgroundColor.
 	// Default to dark until the BackgroundColorMsg arrives.
-	model := newProgressModel(series.Title, settings.Range, settings.Bundle, showLanguage, showGroup, true)
+	model := newProgressModel(title, rng, bundle, showLang, showGroup, true)
 	prog := tea.NewProgram(model)
 
 	// evDone is closed when prog.Run() returns so that bubbleEvents methods
 	// that call prog.Println can fall back to stderr instead of deadlocking.
 	evDone := make(chan struct{})
-	bubbles := &bubbleEvents{prog: prog, done: evDone, showLang: showLanguage, showGroup: showGroup}
+	bubbles := &bubbleEvents{prog: prog, done: evDone, showLang: showLang, showGroup: showGroup}
 	ev := &failCounter{Events: bubbles}
 
 	// Override the notice and attention handlers with TUI-aware versions that
@@ -257,7 +293,7 @@ func Run(cmd *cobra.Command, args []string) {
 			}
 		}()
 		defer releaseDl()
-		file, dlErr := series.Download(context.Background(), chapters, skipPages, settings.Range, ev)
+		file, dlErr := download(ev)
 		prog.Send(downloadDoneMsg{err: dlErr})
 		resultCh <- downloadResult{file: file, err: dlErr}
 	}()
@@ -275,7 +311,7 @@ func Run(cmd *cobra.Command, args []string) {
 		// Ctrl+C: deregister the signal handler first so a second Ctrl+C kills
 		// the process immediately while closeBrowser runs, matching master's behaviour.
 		onInterrupt(os.Interrupt, stopSignals)
-		return // unreachable; onInterrupt calls os.Exit
+		return shownRun{} // unreachable; onInterrupt calls os.Exit
 	}
 	if runErr != nil {
 		// The TUI failed to start (e.g. can't open TTY). Continue and wait for
@@ -285,31 +321,7 @@ func Run(cmd *cobra.Command, args []string) {
 
 	res := <-resultCh
 
-	// raised before anything was fetched: --volumes auto on a site without
-	// volumes, a volume filename template that doesn't work, or an output folder that can't be created
-	var serr *core.SettingError
-	if errors.As(res.err, &serr) {
-		exitSettingError(res.err)
-	}
-
-	if !settings.Bundle {
-		exit(ev.code())
-	}
-
-	// the bundle's row already says skipped or done, like the chapters'
-	if errors.Is(res.err, core.ErrExists) {
-		exit(0)
-	}
-	if res.err != nil {
-		red(res.err.Error())
-		exit(1)
-	}
-	if runErr != nil {
-		// unless the bars never showed: then say it like the non-TTY path
-		fmt.Printf("- %s %s\n", color.GreenString("saved file"), color.HiBlackString(res.file))
-	}
-	// a bundle is packed without the chapters that failed
-	exit(ev.code())
+	return shownRun{file: res.file, err: res.err, code: ev.code(), bars: true, tuiErr: runErr}
 }
 
 // exitSettingError prints a setting that failed validation in the words each
@@ -434,35 +446,12 @@ func Execute() {
 
 // init sets the flags for the root command
 func init() {
-	rootCmd.Flags().BoolVarP(&settings.Bundle, "bundle", "b", false, "bundle all specified chapters into a single file")
-	rootCmd.Flags().Uint8VarP(&settings.MaxConcurrency.Chapters, "concurrency", "c", 5, "number of concurrent chapter downloads, hard-limited to 5")
-	rootCmd.Flags().Uint8VarP(&settings.MaxConcurrency.Pages, "concurrency-pages", "C", 10, "number of concurrent page downloads, hard-limited to 10")
-	rootCmd.Flags().StringVarP(&settings.Language, "language", "l", "", `only download the specified language ("all" downloads every language, on sites listing several)`)
-	rootCmd.Flags().StringVarP(&settings.Scanlator, "scanlator", "s", "", `only download the releases of the specified scanlation group, for sites hosting several groups' versions of the same chapters (the default, and "all", keep every group's)`)
-	rootCmd.Flags().StringVarP(&settings.FilenameTemplate, "filename-template", "t", packer.FilenameTemplateDefault, "template for the resulting filename: {{.Series}}, {{.Number}}, {{.Title}}, {{.SiteTitle}}, {{.Group}}, {{.Volume}} and {{.Version}}; {{pad .Number 4}} zero-pads a number")
-	rootCmd.Flags().StringVarP(&settings.Format, "format", "f", packer.FormatCBZ, "output format: cbz, cbr, raw (a folder with the images), epub or pdf")
-	rootCmd.Flags().StringVar(&settings.ReadingDirection, "reading-direction", packer.ReadingDirectionRTL, `reading direction for epub (page turns) and pdf (two-page spreads): "rtl" for manga, "ltr" for western comics`)
-	rootCmd.Flags().StringVar(&settings.ConvertImages, "convert-images", grabber.ConvertImagesDefault, `comma-separated source image formats to convert to jpeg for e-reader compatibility: "avif", "webp" or "none"`)
-	rootCmd.Flags().BoolVar(&settings.Compress, "compress", false, "re-encode pages (all but gif) to jpeg when that's smaller, keeping the original otherwise; jpeg pages only shrink at a lower --jpeg-quality")
-	rootCmd.Flags().IntVar(&settings.JPEGQuality, "jpeg-quality", grabber.JPEGQualityDefault, "quality (1-100) of the jpeg pages made by --convert-images and --compress")
-	rootCmd.Flags().StringVar(&settings.Volumes, "volumes", "", `pack one file per volume: "auto" uses the site's volumes, "parts" packs the parts of a chapter into one file named after it, or give chapter ranges, one group per volume ("1-7/8-16"), "N:" giving a group's number ("16:112-114"); chapters outside every volume are packed on their own`)
-	rootCmd.Flags().BoolVar(&settings.BrowserVisible, "browser-visible", false, "always show the browser window; rarely needed, as it opens on its own for sites that need it")
-	rootCmd.Flags().Uint8VarP(&settings.Retry, "retry", "r", 1, "number of retries for failed page downloads, hard-limited to 3 (0 disables retrying)")
-	// no shorthand on purpose: a long flag takes the next argument verbatim as
-	// its value (pflag never looks for a leading "-" there), so `--skip-pages
-	// -1` works just like `--skip-pages=-1`. A shorthand wouldn't: "-S-1"
-	// would have to be spelled that way, with no space
-	rootCmd.Flags().StringVar(&settings.SkipPages, "skip-pages", "", `pages to exclude from every chapter, as a range ("2", "2,5-7"); negative positions count from the end of each chapter, so "-1" is its last page`)
-	rootCmd.Flags().IntVar(&settings.Age, "age", 0, "age check: refuse titles a site rates above this age, 16 or 18 (0, the default, loads every title)")
-	rootCmd.Flags().BoolVar(&settings.SeriesFolder, "series-folder", false, "save each series into a folder named after it inside the output directory, created when missing; later runs of the series reuse it")
-	rootCmd.Flags().StringVar(&settings.FolderLanguage, "folder-language", "", `with --series-folder, tag the series' folder with this language, as "Title [en]" ("mul" for several, "none" for no tag); without it, a series already in one tagged folder keeps using it, and nothing is guessed`)
-	rootCmd.Flags().BoolVar(&settings.SkipExisting, "skip-existing", false, "skip the chapters, volumes and bundles whose file is already in the output directory, without fetching them; nothing is deleted or overwritten, so to download a broken file again, delete it first")
-	rootCmd.Flags().BoolVar(&settings.Dedupe, "dedupe", false, "before downloading, move duplicate chapter files in the output directory (same bytes, or the same chapter number under another title or group) to the Recycle Bin or trash, keeping the oldest, and skip the chapter numbers already there; implies --skip-existing")
+	downloadflags.Add(rootCmd.Flags(), &settings)
 	rootCmd.Flags().BoolVar(&deleteSeries, "delete-series", false, "delete the series' chapter files from the output directory instead of downloading: they're moved into \"[Empty Me]/<series>\" there, for you to empty (any range argument is ignored)")
 	rootCmd.Flags().BoolVar(&forceDelete, "force", false, "with --delete-series, move the files to the Recycle Bin or trash instead; needs administrator rights (an elevated prompt on Windows, root elsewhere)")
 	rootCmd.Flags().BoolP("version", "v", false, "show version information (alias of the version command)")
 	// set as persistent, so version command does not complain about the -o flag set via docker
-	rootCmd.PersistentFlags().StringVarP(&settings.OutputDir, "output-dir", "o", "./", "output directory for the downloaded files")
+	downloadflags.AddOutputDir(rootCmd.PersistentFlags(), &settings)
 }
 
 // exit closes the shared browser (if any was started) before exiting,

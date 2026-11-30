@@ -18,8 +18,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/spf13/pflag"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/elboletaire/manga-downloader/downloadflags"
 	"github.com/elboletaire/manga-downloader/grabber"
 )
 
@@ -271,7 +273,7 @@ func options(n *yaml.Node, inEntry bool) (opts, bad Options, first error) {
 				return problem(key, "twice", name, "", 0, "%s is given twice", name)
 			}
 			if !(inEntry && name == "url") {
-				if _, known := keys[name]; !known {
+				if !isKey(name) {
 					return problem(key, "unknownKey", name, "", 0, "unknown key %q (keys are the long options, such as format or output-dir)", name)
 				}
 			}
@@ -279,7 +281,7 @@ func options(n *yaml.Node, inEntry bool) (opts, bad Options, first error) {
 				return problem(val, "notSingle", name, "", 0, "%s must be a single value", name)
 			}
 			if !(inEntry && name == "url") {
-				if err := keys[name](&grabber.Settings{}, val.Value); err != nil {
+				if err := set(&grabber.Settings{}, name, val.Value); err != nil {
 					return problem(val, valueCode(err), name, val.Value, 0, "%s: %v", name, err)
 				}
 			}
@@ -342,94 +344,75 @@ var (
 	errSmall = errors.New("must be a whole number from 0 to 255")
 )
 
-// setter writes one key's value into the settings
-type setter func(s *grabber.Settings, v string) error
+// flagSet is the download command's flags (see downloadflags), bound to
+// s's fields; registering them sets those fields to the flags' defaults
+func flagSet(s *grabber.Settings) *pflag.FlagSet {
+	fs := pflag.NewFlagSet(FileName, pflag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	downloadflags.Add(fs, s)
+	downloadflags.AddOutputDir(fs, s)
 
-// keys are the long options an entry or the defaults can set, with the same
-// names, values and meaning as the command line's flags (a test in cmd
-// checks they're flags of the download command)
-var keys = map[string]setter{
-	"output-dir":        str(func(s *grabber.Settings) *string { return &s.OutputDir }),
-	"format":            str(func(s *grabber.Settings) *string { return &s.Format }),
-	"reading-direction": str(func(s *grabber.Settings) *string { return &s.ReadingDirection }),
-	"language":          str(func(s *grabber.Settings) *string { return &s.Language }),
-	"scanlator":         str(func(s *grabber.Settings) *string { return &s.Scanlator }),
-	"filename-template": str(func(s *grabber.Settings) *string { return &s.FilenameTemplate }),
-	"convert-images":    str(func(s *grabber.Settings) *string { return &s.ConvertImages }),
-	"volumes":           str(func(s *grabber.Settings) *string { return &s.Volumes }),
-	"skip-pages":        str(func(s *grabber.Settings) *string { return &s.SkipPages }),
-	KeyFolderLanguage:   str(func(s *grabber.Settings) *string { return &s.FolderLanguage }),
-	"bundle":            boolean(func(s *grabber.Settings) *bool { return &s.Bundle }),
-	"compress":          boolean(func(s *grabber.Settings) *bool { return &s.Compress }),
-	"skip-existing":     boolean(func(s *grabber.Settings) *bool { return &s.SkipExisting }),
-	"series-folder":     boolean(func(s *grabber.Settings) *bool { return &s.SeriesFolder }),
-	"dedupe":            boolean(func(s *grabber.Settings) *bool { return &s.Dedupe }),
-	"browser-visible":   boolean(func(s *grabber.Settings) *bool { return &s.BrowserVisible }),
-	"jpeg-quality":      integer(func(s *grabber.Settings) *int { return &s.JPEGQuality }),
-	"age":               integer(func(s *grabber.Settings) *int { return &s.Age }),
-	"retry":             small(func(s *grabber.Settings) *uint8 { return &s.Retry }),
-	"concurrency":       small(func(s *grabber.Settings) *uint8 { return &s.MaxConcurrency.Chapters }),
-	"concurrency-pages": small(func(s *grabber.Settings) *uint8 { return &s.MaxConcurrency.Pages }),
+	return fs
 }
 
-// Keys lists the keys the file takes besides an entry's url
+// keySet is the flags the file's keys are, for their names and kinds
+var keySet = flagSet(&grabber.Settings{})
+
+// isKey tells whether name is a key the file takes besides an entry's url
+func isKey(name string) bool {
+	return keySet.Lookup(name) != nil
+}
+
+// Keys lists the keys the file takes besides an entry's url: the download
+// command's long flags, so a key means what its flag means, and is read by
+// the flag's own parser
 func Keys() []string {
-	out := make([]string, 0, len(keys))
-	for k := range keys {
-		out = append(out, k)
-	}
+	var out []string
+	keySet.VisitAll(func(f *pflag.Flag) { out = append(out, f.Name) })
 
 	return out
 }
 
-func str(field func(*grabber.Settings) *string) setter {
-	return func(s *grabber.Settings, v string) error {
-		*field(s) = v
-		return nil
+// set writes key name's value v into s, read by its flag's parser (a value
+// that isn't text has its spaces trimmed first); the other fields of s are
+// left as they are
+func set(s *grabber.Settings, name, v string) error {
+	tmp := *s
+	fs := flagSet(&tmp)
+	// registering reset tmp's fields to the defaults; the flags point into
+	// tmp, so this gives them s's values back
+	tmp = *s
+	f := fs.Lookup(name)
+	if f == nil {
+		return fmt.Errorf("unknown key %q", name)
 	}
-}
-
-func boolean(field func(*grabber.Settings) *bool) setter {
-	return func(s *grabber.Settings, v string) error {
-		b, err := strconv.ParseBool(strings.TrimSpace(v))
-		if err != nil {
+	kind := f.Value.Type()
+	if kind != "string" {
+		v = strings.TrimSpace(v)
+	}
+	if err := fs.Set(name, v); err != nil {
+		switch kind {
+		case "bool":
 			return errBool
-		}
-		*field(s) = b
-		return nil
-	}
-}
-
-func integer(field func(*grabber.Settings) *int) setter {
-	return func(s *grabber.Settings, v string) error {
-		n, err := strconv.Atoi(strings.TrimSpace(v))
-		if err != nil {
+		case "int":
 			return errWhole
-		}
-		*field(s) = n
-		return nil
-	}
-}
-
-func small(field func(*grabber.Settings) *uint8) setter {
-	return func(s *grabber.Settings, v string) error {
-		n, err := strconv.ParseUint(strings.TrimSpace(v), 10, 8)
-		if err != nil {
+		case "uint8":
 			return errSmall
 		}
-		*field(s) = uint8(n)
-		return nil
+		return err
 	}
+	*s = tmp
+
+	return nil
 }
 
 // Apply writes opts into s
 func (opts Options) Apply(s *grabber.Settings) error {
 	for name, v := range opts {
-		set, ok := keys[name]
-		if !ok {
+		if !isKey(name) {
 			return fmt.Errorf("line %d: unknown key %q", v.Line, name)
 		}
-		if err := set(s, v.Text); err != nil {
+		if err := set(s, name, v.Text); err != nil {
 			return fmt.Errorf("line %d: %s: %w", v.Line, name, err)
 		}
 	}

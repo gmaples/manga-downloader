@@ -106,6 +106,9 @@ work was planned from.
   that host several versions of a chapter.
 - **Keep a folder up to date**: `--skip-existing` leaves out the chapters you
   already have, so a scheduled run only fetches the new ones.
+- **Library**: list your series in `series.yaml`, and
+  `manga-downloader library` (or the app's Library tab) downloads what's
+  missing of each into its own folder.
 - **E-reader friendly output**: AVIF pages are converted to JPEG, so they don't
   show up blank on Kobo, KOReader or Calibre (WebP too, if you ask).
 - **Flexible output**: one file per chapter, per volume or for everything, as
@@ -117,8 +120,8 @@ work was planned from.
   drives a Chromium-based browser you already have and clicks the "Verify you
   are human" box for you.
 - **Concurrent downloads** with retries.
-- **Command line**: a single binary with no runtime, no dependencies and no
-  config file, plus Docker images.
+- **Command line**: a single binary with no runtime and no dependencies, plus
+  Docker images; its one optional file is the library's `series.yaml`.
 - **Desktop app**: native folder picker, and a window that follows your system's
   light or dark theme.
 
@@ -304,6 +307,18 @@ docker run --rm -it -v "$PWD:/downloads" elboletaire/manga-downloader:browser [u
 
 `:latest` and `:browser` follow releases; `:master` and `:master-browser` are
 the development version.
+
+To update a [library](docs/cli.md#library), keep `series.yaml` in the mounted
+folder and give its path in the container:
+
+~~~bash
+docker run --rm -it -v "$PWD:/downloads" elboletaire/manga-downloader library /downloads/series.yaml
+~~~
+
+The image always passes `-o /downloads`, and a command-line flag wins over the
+file's `defaults`, so every series saves under `/downloads` whatever
+`defaults: output-dir` says. An entry's own `output-dir` still wins, and must
+be a path inside the container.
 
 <details>
 <summary>Showing the browser window on your own display</summary>

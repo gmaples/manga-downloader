@@ -25,6 +25,10 @@ import (
 // libraryList prints the entries and their settings instead of downloading
 var libraryList bool
 
+// libraryStopSignals stops the run's interrupt handler, for a Ctrl+C on a
+// series' progress bars (see showDownload)
+var libraryStopSignals = func() {}
+
 // libraryCmd updates every series of series.yaml (#502)
 var libraryCmd = &cobra.Command{
 	Use:   "library [flags] [file]",
@@ -139,6 +143,7 @@ func runLibraryCmd(_ *cobra.Command, args []string) {
 	defer browser.Close()
 	stopSignals := closeBrowserOnInterrupt()
 	defer stopSignals()
+	libraryStopSignals = stopSignals
 	notice.SetHandler(printNotice)
 	defer notice.SetHandler(nil)
 	browser.SetAttentionHandler(printAttention)
@@ -188,6 +193,10 @@ func runLibrary(out io.Writer, f *library.File, base grabber.Settings, over libr
 		fmt.Fprintf(out, "%s lists no series\n", f.Path)
 		return 0
 	}
+	// nobody may be watching (cron, Docker): a check that needs a person
+	// fails its series at once, and the next one goes on
+	browser.SetUnattended(true)
+	defer browser.SetUnattended(false)
 	results := make([]libraryResult, 0, len(f.Series))
 	for i, e := range f.Series {
 		name := e.URL
@@ -254,9 +263,20 @@ func updateLibraryEntry(out io.Writer, f *library.File, base grabber.Settings, o
 	showGroup := core.HasGroupDuplicates(series.Chapters)
 	release := browser.Hold()
 	defer release()
-	ev := plainEvents{showLang: showLang, showGroup: showGroup}
 	fmt.Fprintf(out, "- %s, %d chapters listed\n", series.Title, len(series.Chapters))
-	u, err := series.UpdateLibrary(context.Background(), skip, write, ev)
+	// the folder language is written before the bars start, so its line
+	// prints on its own
+	prepared, chapters, u := series.PrepareLibrary(write)
+	if len(chapters) > 0 {
+		// the bars on a terminal, plain lines otherwise, as a download shows
+		run := showDownload(prepared.Title, core.AllChaptersRange(chapters).String(), s.Bundle, showLang, showGroup, libraryStopSignals, func(ev core.Events) (string, error) {
+			return prepared.DownloadLibrary(context.Background(), chapters, skip, &u, ev)
+		})
+		// a bundle already there is counted, not a failure
+		if !errors.Is(run.err, core.ErrExists) {
+			err = run.err
+		}
+	}
 	if u.Locked > 0 {
 		fmt.Fprintf(out, "- %d locked chapters left out\n", u.Locked)
 	}

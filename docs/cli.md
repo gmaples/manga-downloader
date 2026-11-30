@@ -354,10 +354,12 @@ series:
     folder-language: uk   # written by the first run
 ~~~
 
-- **Keys:** `defaults` and each entry take the long options of a download,
-  without the dashes (`output-dir`, `format`, `language`, `scanlator`,
-  `volumes`, `skip-pages`, `filename-template`, `bundle`, `series-folder`,
-  `folder-language` and the rest of the options table). An unknown key, or a
+- **Keys:** `defaults` and each entry take every long option of a download
+  but `--delete-series`, `--force` and `--version`, without the dashes
+  (`output-dir`, `format`, `language`, `scanlator`, `volumes`, `skip-pages`,
+  `filename-template`, `bundle`, `series-folder`, `folder-language` and the
+  rest of the options table), and read each value as the option reads it on
+  the command line. An unknown key, or a
   value of the wrong kind, fails that entry, naming its line, and the other
   entries are updated; in `defaults` it fails every entry. A file that isn't
   YAML, or holds a second document after a `---` line, stops the run before
@@ -375,6 +377,11 @@ series:
 - **Precedence:** an entry's keys win over the command line's flags, which win
   over `defaults`. With no `output-dir` anywhere, `-o` (or its default, the
   current folder) is used.
+- **Docker:** the image always passes `-o /downloads`, so there every series
+  saves under `/downloads`, whatever `defaults: output-dir` says; an entry's
+  own `output-dir` still wins, and must be a path inside the container. Give
+  the file's path in the container:
+  `docker run --rm -it -v "$PWD:/downloads" elboletaire/manga-downloader library /downloads/series.yaml`.
 - **Series folders:** on unless an entry or `defaults` says
   `series-folder: false`. A library update always skips the files already
   there, so `skip-existing: false` fails its entry.
@@ -393,6 +400,13 @@ series:
 - **Failures:** a series that fails (the site down, a bad value, a typo) is
   reported, and the next one goes on. The run ends with a summary of each series (saved,
   already there, failed), and exit code 1 when anything failed.
+- **Checks:** the run doesn't wait for a person. A site whose check a
+  headless browser can't pass (a Cloudflare challenge) fails its series at
+  once instead of opening a browser window, and so does a page waiting for
+  you to solve a puzzle. Download that series once on its own to pass the
+  check, then update again: the browser keeps a passed check's cookies for
+  later runs, for as long as the site lets them last. A site that always
+  opens a window still opens it, and passes the checks it passes by itself.
 
 `library --list` prints each entry and the settings it would download with,
 saying where each came from, without downloading anything.

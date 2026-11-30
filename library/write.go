@@ -167,14 +167,13 @@ func checkOptions(opts map[string]string) error {
 		if v == "" {
 			continue
 		}
-		set, ok := keys[k]
-		if !ok {
+		if !isKey(k) {
 			return fmt.Errorf("unknown key %q", k)
 		}
 		if strings.ContainsAny(v, "\r\n") {
 			return fmt.Errorf("%s must be on one line", k)
 		}
-		if err := set(&grabber.Settings{}, v); err != nil {
+		if err := set(&grabber.Settings{}, k, v); err != nil {
 			return fmt.Errorf("%s: %w", k, err)
 		}
 	}
