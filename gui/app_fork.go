@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/elboletaire/manga-downloader/core"
+	"github.com/elboletaire/manga-downloader/library"
 )
 
 // GroupDTO is one download group: one press of Download, with its own rows,
@@ -160,6 +161,9 @@ func (a *App) ClearHistory() {
 // Resume loads the series of restored group id with its to-do chapters
 // selected, ready for Download; it downloads nothing
 func (a *App) Resume(id int) error {
+	if ok, err := a.ctrl.RestartLibrary(id, library.Path(a.prefsPath)); ok {
+		return err
+	}
 	url, load, err := a.ctrl.Resume(id)
 	if err != nil || !load {
 		return err
@@ -172,6 +176,11 @@ func (a *App) Resume(id int) error {
 // group's series isn't the one loaded, it's loaded first, and starts once
 // it is.
 func (a *App) Restart(id int, key string) error {
+	// a library update's group updates again through the library, every
+	// chapter it misses (the ones the row names among them)
+	if ok, err := a.ctrl.RestartLibrary(id, library.Path(a.prefsPath)); ok {
+		return err
+	}
 	url, load, err := a.ctrl.Restart(id, key)
 	if err != nil || !load {
 		return err

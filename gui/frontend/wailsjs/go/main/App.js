@@ -62,12 +62,12 @@ export function LibraryAdd() {
   return window['go']['main']['App']['LibraryAdd']();
 }
 
-export function LibraryRemove(arg1) {
-  return window['go']['main']['App']['LibraryRemove'](arg1);
+export function LibraryRemove(arg1, arg2) {
+  return window['go']['main']['App']['LibraryRemove'](arg1, arg2);
 }
 
-export function LibrarySet(arg1, arg2) {
-  return window['go']['main']['App']['LibrarySet'](arg1, arg2);
+export function LibrarySet(arg1, arg2, arg3) {
+  return window['go']['main']['App']['LibrarySet'](arg1, arg2, arg3);
 }
 
 export function LibraryShowFile() {

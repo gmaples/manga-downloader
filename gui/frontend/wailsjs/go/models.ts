@@ -231,6 +231,20 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class LibraryRefDTO {
+	    at: number;
+	    key: string;
+
+	    static createFrom(source: any = {}) {
+	        return new LibraryRefDTO(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.at = source["at"];
+	        this.key = source["key"];
+	    }
+	}
 	export class LibraryResultDTO {
 	    saved: number;
 	    existing: number;
@@ -274,12 +288,15 @@ export namespace main {
 		}
 	}
 	export class LibraryEntryDTO {
+	    at: number;
+	    key: string;
 	    url: string;
 	    title: string;
 	    line: number;
 	    options: Record<string, string>;
 	    folder: string;
 	    problem: string;
+	    problemMsg?: Message;
 	    state: string;
 	    result?: LibraryResultDTO;
 	
@@ -289,12 +306,15 @@ export namespace main {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.at = source["at"];
+	        this.key = source["key"];
 	        this.url = source["url"];
 	        this.title = source["title"];
 	        this.line = source["line"];
 	        this.options = source["options"];
 	        this.folder = source["folder"];
 	        this.problem = source["problem"];
+	        this.problemMsg = this.convertValues(source["problemMsg"], Message);
 	        this.state = source["state"];
 	        this.result = this.convertValues(source["result"], LibraryResultDTO);
 	    }
@@ -321,6 +341,7 @@ export namespace main {
 	    path: string;
 	    exists: boolean;
 	    error: string;
+	    errorMsg?: Message;
 	    outputDir: string;
 	    entries: LibraryEntryDTO[];
 	    keys: string[];
@@ -335,6 +356,7 @@ export namespace main {
 	        this.path = source["path"];
 	        this.exists = source["exists"];
 	        this.error = source["error"];
+	        this.errorMsg = this.convertValues(source["errorMsg"], Message);
 	        this.outputDir = source["outputDir"];
 	        this.entries = this.convertValues(source["entries"], LibraryEntryDTO);
 	        this.keys = source["keys"];

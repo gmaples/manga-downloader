@@ -12,6 +12,7 @@ import type {
   DeleteProgress,
   HistoryItem,
   Library,
+  LibraryRef,
   SessionItem,
   LogLine,
   Options,
@@ -105,12 +106,12 @@ export interface Api {
   library?(): Promise<Library>;
   /** Adds the loaded series to series.yaml, with the language and group it was loaded with */
   libraryAdd?(): Promise<void>;
-  /** Makes options the entry's keys: a key left out (or empty) is taken out; the file's comments stay */
-  librarySet?(url: string, options: Record<string, string>): Promise<void>;
+  /** Changes the keys of changes in the entry, and only those ("" takes one out); the file's comments stay */
+  librarySet?(at: number, key: string, changes: Record<string, string>): Promise<void>;
   /** Takes the entry out of series.yaml; its files stay */
-  libraryRemove?(url: string): Promise<void>;
-  /** Downloads what's missing of the series of urls (every series for []), one after another, each as a group */
-  libraryUpdate?(urls: string[]): Promise<void>;
+  libraryRemove?(at: number, key: string): Promise<void>;
+  /** Downloads what's missing of the entries of refs (every series for []), one after another, each as a group */
+  libraryUpdate?(refs: LibraryRef[]): Promise<void>;
   /** Stops the series updating, and starts none of the ones waiting */
   libraryStop?(): Promise<void>;
   /** Opens the folder of series.yaml in the file manager */
@@ -207,9 +208,9 @@ export function createWailsApi(): Api {
     answerPermanent: (id, yes) => app.AnswerPermanent(id, yes),
     library: () => app.Library() as unknown as Promise<Library>,
     libraryAdd: () => app.LibraryAdd(),
-    librarySet: (url, options) => app.LibrarySet(url, options),
-    libraryRemove: (url) => app.LibraryRemove(url),
-    libraryUpdate: (urls) => app.LibraryUpdate(urls),
+    librarySet: (at, key, changes) => app.LibrarySet(at, key, changes),
+    libraryRemove: (at, key) => app.LibraryRemove(at, key),
+    libraryUpdate: (refs) => app.LibraryUpdate(refs),
     libraryStop: () => app.LibraryStop(),
     libraryShowFile: () => app.LibraryShowFile(),
 

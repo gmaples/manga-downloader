@@ -9,15 +9,15 @@ import { errorMessage } from './format';
 import { say } from './i18n';
 import { useI18n } from './i18n/react';
 import { Spinner } from './icons';
-import { addableKeys, formKeys, formOptions, listed, optionPairs } from './library';
-import type { Library, LibraryEntry, LibraryStatus } from './types';
+import { addableKeys, formChanges, formKeys, listed, optionPairs } from './library';
+import type { Library, LibraryEntry, LibraryRef, LibraryStatus } from './types';
 
 export interface LibraryActions {
   library: () => Promise<Library>;
   libraryAdd: () => Promise<void>;
-  librarySet: (url: string, options: Record<string, string>) => Promise<void>;
-  libraryRemove: (url: string) => Promise<void>;
-  libraryUpdate: (urls: string[]) => Promise<void>;
+  librarySet: (at: number, key: string, changes: Record<string, string>) => Promise<void>;
+  libraryRemove: (at: number, key: string) => Promise<void>;
+  libraryUpdate: (refs: LibraryRef[]) => Promise<void>;
   libraryStop: () => Promise<void>;
   libraryShowFile: () => Promise<void>;
 }
@@ -72,10 +72,10 @@ export function LibraryPanel({ actions, status, visible, loadedURL, onLoad }: Pr
       error={error}
       loadedURL={loadedURL}
       onAdd={() => act(actions.libraryAdd())}
-      onUpdate={(urls) => act(actions.libraryUpdate(urls))}
+      onUpdate={(refs) => act(actions.libraryUpdate(refs))}
       onStop={() => act(actions.libraryStop())}
-      onSave={(url, options) => act(actions.librarySet(url, options))}
-      onRemove={(url) => act(actions.libraryRemove(url))}
+      onSave={(e, changes) => act(actions.librarySet(e.at, e.key, changes))}
+      onRemove={(e) => act(actions.libraryRemove(e.at, e.key))}
       onShowFile={() => act(actions.libraryShowFile())}
       onLoad={onLoad}
     />
@@ -87,13 +87,14 @@ interface ViewProps {
   error: string;
   loadedURL: string;
   onAdd: () => void;
-  onUpdate: (urls: string[]) => void;
+  onUpdate: (refs: LibraryRef[]) => void;
   onStop: () => void;
-  onSave: (url: string, options: Record<string, string>) => void;
-  onRemove: (url: string) => void;
+  /** Saves the keys of changes, and only those, into the entry */
+  onSave: (entry: LibraryRef, changes: Record<string, string>) => void;
+  onRemove: (entry: LibraryRef) => void;
   onShowFile: () => void;
   onLoad: (url: string) => void;
-  /** The row whose form is open at first, for tests */
+  /** The key of the row whose form is open at first, for tests */
   editing?: string;
 }
 
@@ -185,14 +186,14 @@ export function LibraryView({
       )}
       {lib.error !== '' && (
         <p className="error-text" role="alert">
-          {t('library.fileError', { error: lib.error })}
+          {t('library.fileError', { error: say(t, lib.errorMsg, lib.error) })}
         </p>
       )}
       {lib.error === '' && lib.entries.length === 0 && <p className="hint">{t('library.empty')}</p>}
 
       <ul className="library-list">
         {lib.entries.map((e) => (
-          <li key={e.url} className={`library-entry${e.state !== '' ? ` ${e.state}` : ''}`}>
+          <li key={`${e.at}:${e.key}`} className={`library-entry${e.state !== '' ? ` ${e.state}` : ''}`}>
             <div className="library-title">
               <button type="button" className="link-btn" title={t('library.load')} onClick={() => onLoad(e.url)}>
                 {e.title !== '' ? e.title : e.url}
@@ -212,19 +213,21 @@ export function LibraryView({
               </div>
             )}
             <EntryStatus entry={e} />
-            {e.problem !== '' && <p className="warn-text small">{t('library.problem', { problem: e.problem })}</p>}
+            {e.problem !== '' && (
+              <p className="warn-text small">{t('library.problem', { problem: say(t, e.problemMsg, e.problem) })}</p>
+            )}
 
-            {editing === e.url ? (
+            {editing === e.key ? (
               <EntryForm
                 entry={e}
                 keys={lib.keys}
-                onSave={(options) => {
+                onSave={(changes) => {
                   setEditing('');
-                  onSave(e.url, options);
+                  if (Object.keys(changes).length > 0) onSave(e, changes);
                 }}
                 onCancel={() => setEditing('')}
               />
-            ) : removing === e.url ? (
+            ) : removing === e.key ? (
               <div className="library-row-actions">
                 <span className="small">{t('library.removeAsk')}</span>
                 <button
@@ -232,7 +235,7 @@ export function LibraryView({
                   className="btn danger-outline small"
                   onClick={() => {
                     setRemoving('');
-                    onRemove(e.url);
+                    onRemove(e);
                   }}
                 >
                   {t('library.removeYes')}
@@ -243,13 +246,28 @@ export function LibraryView({
               </div>
             ) : (
               <div className="library-row-actions">
-                <button type="button" className="btn small" disabled={e.state !== ''} onClick={() => onUpdate([e.url])}>
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={e.state !== '' || e.url === ''}
+                  onClick={() => onUpdate([{ at: e.at, key: e.key }])}
+                >
                   {t('library.update')}
                 </button>
-                <button type="button" className="btn ghost small" onClick={() => setEditing(e.url)}>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  disabled={e.url === ''}
+                  onClick={() => setEditing(e.key)}
+                >
                   {t('library.edit')}
                 </button>
-                <button type="button" className="btn ghost small" onClick={() => setRemoving(e.url)}>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  disabled={e.url === ''}
+                  onClick={() => setRemoving(e.key)}
+                >
                   {t('library.remove')}
                 </button>
               </div>
@@ -315,7 +333,7 @@ function EntryForm({
       className="library-form"
       onSubmit={(ev) => {
         ev.preventDefault();
-        onSave(formOptions(values));
+        onSave(formChanges(entry.options, values));
       }}
     >
       <p className="small muted">{t('library.formHint')}</p>

@@ -39,5 +39,25 @@
   "libraryGone": "{{url}}はもうライブラリにありません",
   "libraryBusy": "{{title}}はすでにダウンロード中です",
   "libraryNoFolder": "ライブラリを保存する設定フォルダがありません",
-  "libraryEmpty": "ライブラリに作品がありません"
+  "libraryEmpty": "ライブラリに作品がありません",
+  "library": {
+    "unknownKey": "{{line}}行目: 不明なキー「{{key}}」(キーは format や output-dir などの長いオプション名です)",
+    "notSingle": "{{line}}行目: {{key}} の値は1つだけにしてください",
+    "twice": "{{line}}行目: {{key}} が2回書かれています",
+    "notBool": "{{line}}行目: {{key}} は true か false にしてください",
+    "notNumber": "{{line}}行目: {{key}} は整数にしてください",
+    "notSmall": "{{line}}行目: {{key}} は0〜255の整数にしてください",
+    "badValue": "{{line}}行目: {{key}} に「{{value}}」は使えません",
+    "noURL": "{{line}}行目: エントリにurlがありません",
+    "notEntry": "{{line}}行目: 各エントリはurlとそのオプションで書いてください(「- url: …」)",
+    "sameSeries": "{{line}}行目: {{other}}行目と同じシリーズです(urlと言語が同じ)。別の言語にするか、どちらかを削除してください",
+    "skipExisting": "skip-existing: false: ライブラリの更新は常に既存のファイルをスキップします。このキーを削除してください",
+    "setting": "{{key}}「{{value}}」は使えません: {{reason}}",
+    "secondDoc": "{{line}}行目: ファイルに書けるドキュメントは1つです。ここ(「---」の行の後)から2つ目が始まっています",
+    "escape": "{{line}}行目: ダブルクォートの中ではバックスラッシュがエスケープになります。Windowsのパスはそのまま(J:\\Manga)、シングルクォートで('J:\\Manga')、またはバックスラッシュを2つずつ(\"J:\\\\Manga\")書いてください",
+    "notMapping": "{{line}}行目: ファイルには defaults ブロックと series リストが必要です",
+    "notList": "{{line}}行目: series はエントリのリストにしてください(各エントリは「- url:」で始めます)",
+    "unknownTop": "{{line}}行目: 不明なキー「{{key}}」: ファイルに書けるのは defaults と series です",
+    "expectedKeys": "{{line}}行目: キーと値が必要です(「format: cbz」)"
+  }
 }

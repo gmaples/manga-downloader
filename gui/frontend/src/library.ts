@@ -18,12 +18,17 @@ export function addableKeys(keys: readonly string[], shown: readonly string[]): 
   return keys.filter((k) => !shown.includes(k));
 }
 
-/** What a saved form writes: each key's value trimmed, the empty ones left out (taken out of the entry) */
-export function formOptions(values: Record<string, string>): Record<string, string> {
+/**
+ * What a saved form writes: only the keys the user changed from what the form opened with,
+ * each value trimmed, "" for a key emptied (taken out of the entry). A key the form didn't
+ * change is left out, so a value written into the file meanwhile stays.
+ */
+export function formChanges(opened: Record<string, string>, values: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(values)) {
     const text = v.trim();
-    if (text !== '') out[k] = text;
+    const was = (opened[k] ?? '').trim();
+    if (text !== was) out[k] = text;
   }
   return out;
 }

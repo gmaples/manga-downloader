@@ -39,5 +39,25 @@
   "libraryGone": "{{url}} is no longer in the library",
   "libraryBusy": "{{title}} is downloading already",
   "libraryNoFolder": "there's no settings folder to keep the library in",
-  "libraryEmpty": "the library lists no series"
+  "libraryEmpty": "the library lists no series",
+  "library": {
+    "unknownKey": "line {{line}}: unknown key \"{{key}}\" (keys are the long options, such as format or output-dir)",
+    "notSingle": "line {{line}}: {{key}} must be a single value",
+    "twice": "line {{line}}: {{key}} is given twice",
+    "notBool": "line {{line}}: {{key}} must be true or false",
+    "notNumber": "line {{line}}: {{key}} must be a whole number",
+    "notSmall": "line {{line}}: {{key}} must be a whole number from 0 to 255",
+    "badValue": "line {{line}}: {{key}} can't be \"{{value}}\"",
+    "noURL": "line {{line}}: the entry has no url",
+    "notEntry": "line {{line}}: each entry must be a url with its options (\"- url: …\")",
+    "sameSeries": "line {{line}}: the same series as line {{other}} (the same url and language); give it another language or take one out",
+    "skipExisting": "skip-existing: false: a library update always skips the files already there; take the key out",
+    "setting": "{{key}} \"{{value}}\" doesn't work: {{reason}}",
+    "secondDoc": "line {{line}}: the file holds one document; a second one starts here, after a \"---\" line",
+    "escape": "line {{line}}: in double quotes a backslash starts an escape; write a Windows path as it is (J:\\Manga), in single quotes ('J:\\Manga') or with each backslash doubled (\"J:\\\\Manga\")",
+    "notMapping": "line {{line}}: the file must hold a defaults block and a series list",
+    "notList": "line {{line}}: series must be a list of entries, each starting with \"- url:\"",
+    "unknownTop": "line {{line}}: unknown key \"{{key}}\": the file holds defaults and series",
+    "expectedKeys": "line {{line}}: expected keys and values (\"format: cbz\")"
+  }
 }

@@ -2,13 +2,16 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { I18nProvider } from './i18n/react';
-import { addableKeys, formKeys, formOptions, listed, optionPairs } from './library';
+import { addableKeys, formChanges, formKeys, listed, optionPairs } from './library';
 import { LibraryView } from './LibraryPanel';
 import { sampleLibrary } from './LibraryPanel.test-data';
 import type { Library } from './types';
 
 const noop = () => undefined;
-const render = (lib: Library | null, extra: { loadedURL?: string; editing?: string; error?: string; pref?: 'en' | 'uk' } = {}) =>
+const render = (
+  lib: Library | null,
+  extra: { loadedURL?: string; editing?: string; error?: string; pref?: 'en' | 'uk' } = {},
+) =>
   renderToStaticMarkup(
     createElement(
       I18nProvider,
@@ -65,11 +68,13 @@ describe('LibraryView', () => {
     expect(render(idle, { loadedURL: 'https://example.com/a' })).toMatch(
       /disabled="" title="The loaded series is in the library already">Add this series/,
     );
-    expect(render(idle, { loadedURL: 'https://example.com/new' })).toMatch(/<button type="button" class="btn small">Add this series/);
+    expect(render(idle, { loadedURL: 'https://example.com/new' })).toMatch(
+      /<button type="button" class="btn small">Add this series/,
+    );
   });
 
   it('opens a form with the common keys, the entry own keys and a picker for the rest', () => {
-    const html = render(idle, { editing: 'https://example.com/a' });
+    const html = render(idle, { editing: 'https://example.com/a\u0000en' });
     for (const key of ['language', 'scanlator', 'folder-language', 'format', 'output-dir', 'volumes', 'bundle']) {
       expect(html).toContain(`<span class="label mono">${key}</span>`);
     }
@@ -78,9 +83,16 @@ describe('LibraryView', () => {
     expect(html).toContain('An empty field takes the option out of the entry.');
   });
 
+  it('words a common mistake in the window language', () => {
+    expect(render(idle)).toContain('format &quot;nope&quot; doesn&#x27;t work: must be cbz');
+    expect(render(idle, { pref: 'uk' })).toContain('Її параметри не працюють: format «nope» не працює');
+  });
+
   it('says what is wrong with a file that does not read, and offers no update', () => {
     const html = render({ ...idle, error: 'line 3: unknown key "fromat"' });
-    expect(html).toContain('series.yaml doesn&#x27;t read, so nothing can be updated: line 3: unknown key &quot;fromat&quot;');
+    expect(html).toContain(
+      'series.yaml doesn&#x27;t read, so nothing can be updated: line 3: unknown key &quot;fromat&quot;',
+    );
     expect(html).toMatch(/disabled="">Update all 4 series/);
   });
 
@@ -92,7 +104,7 @@ describe('LibraryView', () => {
   it('is translated, with the language’s plural', () => {
     const html = render(idle, { pref: 'uk' });
     expect(html).toContain('Оновити всі 4 серії');
-    expect(html).toContain('(2 закриті розділи пропущено)');
+    expect(html).toContain('(2 заблоковані розділи пропущено)');
   });
 });
 
@@ -116,8 +128,14 @@ describe('library form', () => {
     expect(addableKeys(['format', 'bundle', 'retry'], ['format'])).toEqual(['bundle', 'retry']);
   });
 
-  it('writes the values trimmed, and leaves the empty ones out', () => {
-    expect(formOptions({ language: ' es ', scanlator: '', format: '   ' })).toEqual({ language: 'es' });
+  it('writes only the keys changed, trimmed, and "" for a key emptied', () => {
+    const opened = { language: 'en', 'folder-language': 'en', bundle: 'false' };
+    expect(formChanges(opened, { ...opened, language: ' es ', scanlator: '', format: '   ' })).toEqual({
+      language: 'es',
+    });
+    expect(formChanges(opened, { ...opened, bundle: '' })).toEqual({ bundle: '' });
+    // a key the form left as it opened is not sent, so a value written meanwhile stays
+    expect(formChanges(opened, { ...opened })).toEqual({});
   });
 
   it('lists the options in key order', () => {

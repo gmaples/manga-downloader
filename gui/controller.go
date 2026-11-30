@@ -1530,6 +1530,8 @@ type groupStart struct {
 	// hasDuplicates and hasGroupDuplicates are the listing's, for the
 	// release labels, and adult is set when the site rates the series 18+
 	hasDuplicates, hasGroupDuplicates, adult bool
+	// lib is the library update the group is, nil for a download of the window
+	lib *libraryJob
 }
 
 // newRunGroupLocked adds a running group for p and records it, for Start and
@@ -1567,6 +1569,7 @@ func (c *Controller) newRunGroupLocked(p groupStart) (*group, context.Context) {
 		g.keys[chapKey(chap)] = true
 	}
 	g.adult = p.adult
+	g.lib = p.lib
 	g.chapters = append(g.chapters, p.chapters...)
 	c.dropRestoredLocked(g.url)
 	c.recordGroupLocked(g)

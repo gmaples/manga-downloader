@@ -99,8 +99,8 @@
   "libraryQueued_few": "бібліотека: {{count}} серії буде оновлено",
   "libraryQueued_many": "бібліотека: {{count}} серій буде оновлено",
   "libraryQueued_other": "бібліотека: {{count}} серії буде оновлено",
-  "libraryUpdated": "бібліотека: {{title}} оновлено: збережено {{saved}}, уже було {{existing}}, не вдалося {{failed}}",
+  "libraryUpdated": "бібліотека: {{title}} оновлено: {{saved}} збережено, {{existing}} уже було, {{failed}} не вдалося",
   "libraryFailed": "бібліотека: {{url}} не вдалося: {{reason}}",
-  "libraryLanguageWritten": "мову теки {{title}} визначено як {{language}} і записано в {{path}}",
-  "libraryLanguageNotWritten": "мова теки {{title}} — {{language}}, але записати її в {{path}} не вдалося: {{reason}}"
+  "libraryLanguageWritten": "мову папки {{title}} визначено як {{language}} і записано в {{path}}",
+  "libraryLanguageNotWritten": "мова папки {{title}} — {{language}}, але записати її в {{path}} не вдалося: {{reason}}"
 }

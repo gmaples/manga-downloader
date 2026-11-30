@@ -11,6 +11,8 @@ export const sampleLibrary: Library = {
   running: true,
   entries: [
     {
+      at: 0,
+      key: 'https://example.com/a\u0000en',
       url: 'https://example.com/a',
       title: 'One Piece',
       line: 4,
@@ -21,6 +23,8 @@ export const sampleLibrary: Library = {
       result: { saved: 12, existing: 3, failed: 1, locked: 2, cancelled: false, error: '' },
     },
     {
+      at: 1,
+      key: 'https://example.com/b\u0000',
       url: 'https://example.com/b',
       title: '',
       line: 8,
@@ -31,16 +35,25 @@ export const sampleLibrary: Library = {
       result: null,
     },
     {
+      at: 2,
+      key: 'https://example.com/c\u0000',
       url: 'https://example.com/c',
       title: 'Gintama',
       line: 9,
       options: { format: 'nope' },
       folder: 'J:\\Manga',
       problem: 'format "nope": must be cbz, cbr, raw, epub or pdf',
+      problemMsg: {
+        key: 'errors.library.setting',
+        args: { key: 'format', value: 'nope', reason: 'must be cbz, cbr, raw, epub or pdf' },
+        text: 'format "nope": must be cbz, cbr, raw, epub or pdf',
+      },
       state: 'queued',
       result: null,
     },
     {
+      at: 3,
+      key: 'https://nowhere.example/d\u0000',
       url: 'https://nowhere.example/d',
       title: '',
       line: 11,

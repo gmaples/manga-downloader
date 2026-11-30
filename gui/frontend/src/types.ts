@@ -390,8 +390,9 @@ export interface Library {
   /** The file next to gui.json; "" when there's no settings folder */
   path: string;
   exists: boolean;
-  /** Why the file doesn't read; "" when it does */
+  /** Why the file doesn't read; "" when it does, and errorMsg the same to translate */
   error: string;
+  errorMsg?: Message;
   /** Where an entry that names no folder saves: the defaults' output-dir, else Manga Downloader in the output folder */
   outputDir: string;
   entries: LibraryEntry[];
@@ -400,7 +401,13 @@ export interface Library {
   running: boolean;
 }
 
-export interface LibraryEntry {
+/** Names an entry for a change: its position as read, and its url and language */
+export interface LibraryRef {
+  at: number;
+  key: string;
+}
+
+export interface LibraryEntry extends LibraryRef {
   url: string;
   /** From its last update or the URL box's history; "" when neither has it */
   title: string;
@@ -408,8 +415,9 @@ export interface LibraryEntry {
   /** The entry's own keys, as written */
   options: Record<string, string>;
   folder: string;
-  /** Why its settings don't work; "" when they do */
+  /** Why its settings don't work; "" when they do, and problemMsg the same to translate */
   problem: string;
+  problemMsg?: Message;
   state: '' | 'queued' | 'updating';
   /** Its last update this session, null before one */
   result: LibraryResult | null;

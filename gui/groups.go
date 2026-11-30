@@ -85,6 +85,11 @@ type group struct {
 	todoIDs map[*Job]string
 	// adult is set when the site rates the series 18+
 	adult bool
+	// lib is the library update the group is (see RestartLibrary), nil for
+	// a download of the window; fromLibrary is set on a restored group that
+	// was one (history.txt's library: yes)
+	lib         *libraryJob
+	fromLibrary bool
 	// chapters are the listed chapters of the group's run, every pass, and
 	// done those of them saved (or already in the folder), by chapKey;
 	// listedOf maps a fetched chapter to its listing entry. They're what

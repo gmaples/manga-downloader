@@ -39,5 +39,25 @@
   "libraryGone": "{{url}} ja no és a la biblioteca",
   "libraryBusy": "{{title}} ja s'està baixant",
   "libraryNoFolder": "no hi ha cap carpeta de configuració on desar la biblioteca",
-  "libraryEmpty": "la biblioteca no té cap sèrie"
+  "libraryEmpty": "la biblioteca no té cap sèrie",
+  "library": {
+    "unknownKey": "línia {{line}}: clau desconeguda «{{key}}» (les claus són les opcions llargues, com format o output-dir)",
+    "notSingle": "línia {{line}}: {{key}} ha de tenir un sol valor",
+    "twice": "línia {{line}}: {{key}} hi és dues vegades",
+    "notBool": "línia {{line}}: {{key}} ha de ser true o false",
+    "notNumber": "línia {{line}}: {{key}} ha de ser un nombre enter",
+    "notSmall": "línia {{line}}: {{key}} ha de ser un nombre enter del 0 al 255",
+    "badValue": "línia {{line}}: {{key}} no pot ser «{{value}}»",
+    "noURL": "línia {{line}}: l'entrada no té url",
+    "notEntry": "línia {{line}}: cada entrada ha de ser una url amb les seves opcions («- url: …»)",
+    "sameSeries": "línia {{line}}: és la mateixa sèrie que la línia {{other}} (mateixa url i idioma); posa-li un altre idioma o treu-ne una",
+    "skipExisting": "skip-existing: false: una actualització de la biblioteca sempre se salta els fitxers que ja hi són; treu la clau",
+    "setting": "{{key}} «{{value}}» no funciona: {{reason}}",
+    "secondDoc": "línia {{line}}: el fitxer té un sol document; aquí en comença un altre, després d'una línia «---»",
+    "escape": "línia {{line}}: entre cometes dobles, una barra inversa comença un escapament; escriu el camí de Windows tal com és (J:\\Manga), entre cometes simples ('J:\\Manga') o amb cada barra doblada (\"J:\\\\Manga\")",
+    "notMapping": "línia {{line}}: el fitxer ha de tenir un bloc defaults i una llista series",
+    "notList": "línia {{line}}: series ha de ser una llista d'entrades, cadascuna començant per «- url:»",
+    "unknownTop": "línia {{line}}: clau desconeguda «{{key}}»: el fitxer té defaults i series",
+    "expectedKeys": "línia {{line}}: s'esperaven claus i valors («format: cbz»)"
+  }
 }

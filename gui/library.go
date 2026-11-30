@@ -20,25 +20,30 @@ const LibraryFolder = "Manga Downloader"
 // controller's mu.
 type libraryState struct {
 	running bool
-	// queue is the series waiting, by url, and current the one updating
+	// queue is the series waiting, and current the key of the one updating
+	// (library.Entry.Key)
 	queue   []libraryJob
 	current string
 	// group is the current series' download, nil while it's being opened
 	group *group
 	// stop is set by StopLibrary: the current series stops, and none starts
 	stop bool
-	// results are the last update of each series this session, by url
+	// results are the last update of each series this session, by key
 	results map[string]LibraryResult
 	// gen counts the changes, for the window to read the tab again
 	gen uint64
 }
 
-// libraryJob is one series to update: the url of its entry in the library
-// at path, read again when its turn comes, and the settings under the file's
-// (see libraryBase)
+// libraryJob is one series to update: its entry in the library at path, read
+// again when its turn comes, the settings under the file's (see libraryBase),
+// and limits, the folder of the pacing files (the app's output folder, so
+// the library's series and the one-offs pace by the same files)
 type libraryJob struct {
-	path, url string
-	base      grabber.Settings
+	path   string
+	ref    library.Ref
+	url    string
+	base   grabber.Settings
+	limits string
 }
 
 // LibraryResult is how a series' last update went
@@ -57,7 +62,7 @@ type LibraryResult struct {
 }
 
 // LibraryStatus is the updates as they are: whether they run, the series
-// updating, the ones waiting, and the change count
+// updating, the ones waiting (by key), and the change count
 type LibraryStatus struct {
 	Running bool
 	Current string
@@ -78,21 +83,38 @@ func libraryBase(s grabber.Settings) grabber.Settings {
 	return s
 }
 
-// UpdateLibrary queues the series of urls, in the library at path, for an
-// update, after the ones queued already; a series queued or updating is
-// left as it is. The series update one after another, each as a group of
-// its own (see updateLibraryEntry), while the window's other downloads go on.
-func (c *Controller) UpdateLibrary(path string, base grabber.Settings, urls []string) {
+// libraryJobs are the jobs of the entries of the library at path that refs
+// name, with the settings of the window's options s; an entry gone from the
+// file since it was read is left out
+func libraryJobs(path string, s grabber.Settings, f *library.File, refs []library.Ref) []libraryJob {
+	base := libraryBase(s)
+	var out []libraryJob
+	for _, r := range refs {
+		at := f.Locate(r)
+		if at < 0 {
+			continue
+		}
+		out = append(out, libraryJob{path: path, ref: f.RefOf(at), url: f.Series[at].URL, base: base, limits: s.OutputDir})
+	}
+
+	return out
+}
+
+// UpdateLibrary queues jobs for an update, after the ones queued already; a
+// series queued or updating is left as it is. The series update one after
+// another, each as a group of its own (see updateLibraryEntry), while the
+// window's other downloads go on.
+func (c *Controller) UpdateLibrary(jobs []libraryJob) {
 	c.mu.Lock()
 	if c.lib.results == nil {
 		c.lib.results = map[string]LibraryResult{}
 	}
 	added := 0
-	for _, url := range urls {
-		if c.libraryHasLocked(url) {
+	for _, j := range jobs {
+		if c.libraryHasLocked(j.ref.Key) {
 			continue
 		}
-		c.lib.queue = append(c.lib.queue, libraryJob{path: path, url: url, base: base})
+		c.lib.queue = append(c.lib.queue, j)
 		added++
 	}
 	start := added > 0 && !c.lib.running
@@ -110,14 +132,14 @@ func (c *Controller) UpdateLibrary(path string, base grabber.Settings, urls []st
 	}
 }
 
-// libraryHasLocked reports whether url is queued or updating. The caller
-// holds c.mu.
-func (c *Controller) libraryHasLocked(url string) bool {
-	if c.lib.current == url {
+// libraryHasLocked reports whether the entry of key is queued or updating.
+// The caller holds c.mu.
+func (c *Controller) libraryHasLocked(key string) bool {
+	if c.lib.current == key {
 		return true
 	}
 	for _, j := range c.lib.queue {
-		if j.url == url {
+		if j.ref.Key == key {
 			return true
 		}
 	}
@@ -149,13 +171,13 @@ func (c *Controller) LibraryStatus() LibraryStatus {
 	defer c.mu.Unlock()
 	st := LibraryStatus{Running: c.lib.running, Current: c.lib.current, Gen: c.lib.gen, Queued: []string{}}
 	for _, j := range c.lib.queue {
-		st.Queued = append(st.Queued, j.url)
+		st.Queued = append(st.Queued, j.ref.Key)
 	}
 
 	return st
 }
 
-// LibraryResults are the last update of each series this session, by url
+// LibraryResults are the last update of each series this session, by key
 func (c *Controller) LibraryResults() map[string]LibraryResult {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -180,7 +202,7 @@ func (c *Controller) libraryLoop() {
 		}
 		job := c.lib.queue[0]
 		c.lib.queue = c.lib.queue[1:]
-		c.lib.current = job.url
+		c.lib.current = job.ref.Key
 		c.lib.gen++
 		c.mu.Unlock()
 		c.emit()
@@ -188,7 +210,7 @@ func (c *Controller) libraryLoop() {
 		r := c.updateLibraryEntry(job)
 
 		c.mu.Lock()
-		c.lib.results[job.url] = r
+		c.lib.results[job.ref.Key] = r
 		c.lib.current, c.lib.group = "", nil
 		c.lib.gen++
 		if r.Err != nil {
@@ -221,17 +243,12 @@ func (c *Controller) updateLibraryEntry(job libraryJob) LibraryResult {
 	if err != nil {
 		return libraryFail(r, err)
 	}
-	var entry *library.Entry
-	for i := range f.Series {
-		if f.Series[i].URL == job.url {
-			entry = &f.Series[i]
-			break
-		}
-	}
-	if entry == nil {
+	at := f.Locate(job.ref)
+	if at < 0 {
 		return libraryFail(r, uiErr("errors.libraryGone", map[string]any{"url": job.url}, nil))
 	}
-	s, skip, err := f.Resolve(job.base, nil, *entry)
+	ref := f.RefOf(at)
+	s, skip, err := f.Resolve(job.base, nil, f.Series[at])
 	if err != nil {
 		return libraryFail(r, err)
 	}
@@ -251,7 +268,7 @@ func (c *Controller) updateLibraryEntry(job libraryJob) LibraryResult {
 	}
 	r.Title = opened.Title
 	write := func(lang string) error {
-		written, err := library.WriteFolderLanguage(job.path, job.url, lang)
+		written, err := library.WriteFolderLanguage(job.path, ref, lang)
 		switch {
 		case err != nil:
 			c.addMsg(LogWarn, msg("log.libraryLanguageNotWritten", map[string]any{"title": opened.Title, "language": lang, "path": job.path, "reason": err.Error()}))
@@ -272,6 +289,10 @@ func (c *Controller) updateLibraryEntry(job libraryJob) LibraryResult {
 	series := opened.WithSettings(&gs)
 	if gs.SeriesFolder {
 		series = series.WithOutputDir(u.Dir)
+	}
+	// the pacing files are the app's, wherever the series saves
+	if job.limits != "" {
+		series = series.WithLimitsDir(job.limits)
 	}
 	numbers := make([]float64, len(chapters))
 	all := make([]bool, len(chapters))
@@ -320,6 +341,7 @@ func (c *Controller) updateLibraryEntry(job libraryJob) LibraryResult {
 		hasDuplicates:      core.HasDuplicateChapterNumbers(opened.Chapters),
 		hasGroupDuplicates: core.HasGroupDuplicates(opened.Chapters),
 		adult:              adult,
+		lib:                &job,
 	})
 	c.lib.group = g
 	rng := g.rng
@@ -347,4 +369,59 @@ func (c *Controller) libraryChanged() {
 	c.lib.gen++
 	c.mu.Unlock()
 	c.emit()
+}
+
+// libraryGroupLocked reports whether group g is a library update's, this
+// session's or a restored one's (history.txt's library: yes), and the job of
+// this session's. The caller holds c.mu.
+func libraryGroupLocked(g *group) (job *libraryJob, ok bool) {
+	return g.lib, g.lib != nil || g.fromLibrary
+}
+
+// RestartLibrary sends group id's Restart or resume through the library's
+// queue when it's a library update's group, so the series downloads with
+// its entry's settings into its own folder, not with the window's: this
+// session's group by its entry, a restored one by every entry of its url in
+// the library at path. ok is false for any other group.
+func (c *Controller) RestartLibrary(id int, path string) (ok bool, err error) {
+	c.mu.Lock()
+	var g *group
+	for _, cand := range c.groups {
+		if cand.id == id {
+			g = cand
+		}
+	}
+	if g == nil {
+		c.mu.Unlock()
+		return false, nil
+	}
+	job, ok := libraryGroupLocked(g)
+	url, settings := g.url, *c.settings
+	c.mu.Unlock()
+	if !ok {
+		return false, nil
+	}
+	if job != nil {
+		c.UpdateLibrary([]libraryJob{*job})
+		return true, nil
+	}
+	if path == "" {
+		return true, uiErr("errors.libraryNoFolder", nil, nil)
+	}
+	f, err := library.Read(path)
+	if err != nil {
+		return true, err
+	}
+	var refs []library.Ref
+	for i, e := range f.Series {
+		if e.URL == url {
+			refs = append(refs, f.RefOf(i))
+		}
+	}
+	if len(refs) == 0 {
+		return true, uiErr("errors.libraryGone", map[string]any{"url": url}, nil)
+	}
+	c.UpdateLibrary(libraryJobs(path, settings, f, refs))
+
+	return true, nil
 }
