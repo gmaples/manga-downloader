@@ -377,6 +377,11 @@ series:
 - **Precedence:** an entry's keys win over the command line's flags, which win
   over `defaults`. With no `output-dir` anywhere, `-o` (or its default, the
   current folder) is used.
+- **Docker:** the image always passes `-o /downloads`, so there every series
+  saves under `/downloads`, whatever `defaults: output-dir` says; an entry's
+  own `output-dir` still wins, and must be a path inside the container. Give
+  the file's path in the container:
+  `docker run --rm -it -v "$PWD:/downloads" elboletaire/manga-downloader library /downloads/series.yaml`.
 - **Series folders:** on unless an entry or `defaults` says
   `series-folder: false`. A library update always skips the files already
   there, so `skip-existing: false` fails its entry.
