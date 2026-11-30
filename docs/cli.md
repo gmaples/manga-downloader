@@ -354,10 +354,12 @@ series:
     folder-language: uk   # written by the first run
 ~~~
 
-- **Keys:** `defaults` and each entry take the long options of a download,
-  without the dashes (`output-dir`, `format`, `language`, `scanlator`,
-  `volumes`, `skip-pages`, `filename-template`, `bundle`, `series-folder`,
-  `folder-language` and the rest of the options table). An unknown key, or a
+- **Keys:** `defaults` and each entry take every long option of a download
+  but `--delete-series`, `--force` and `--version`, without the dashes
+  (`output-dir`, `format`, `language`, `scanlator`, `volumes`, `skip-pages`,
+  `filename-template`, `bundle`, `series-folder`, `folder-language` and the
+  rest of the options table), and read each value as the option reads it on
+  the command line. An unknown key, or a
   value of the wrong kind, fails that entry, naming its line, and the other
   entries are updated; in `defaults` it fails every entry. A file that isn't
   YAML, or holds a second document after a `---` line, stops the run before
