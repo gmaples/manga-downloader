@@ -34,6 +34,10 @@ type SessionEntry struct {
 	// Open is set while the series has a group in the Activity pane; the
 	// next launch shows it there again
 	Open bool
+	// Library is set when its last download was a Library tab update, so
+	// the next launch sends its Restart through the library, with its
+	// entry's settings, and doesn't ready it for Download
+	Library bool
 	// Chapters are the series' chapters a download took, in the order they
 	// were added, by their row's label
 	Chapters []SessionChapter
@@ -123,6 +127,7 @@ func sessionPath(prefsPath string) string {
 const historyHeader = `# Manga Downloader history: the series you loaded or downloaded, newest first.
 # The app keeps the last 100 and rewrites this file as it runs, so edit it with the app closed.
 # open: yes shows the series in the Activity pane again at the next start.
+# library: yes marks a series the Library tab updated last; its restart goes through the library.
 # done and todo are its chapters, one per line, as the Activity pane names them;
 # todo-id under a todo line is the chapter's id, which finds it when the site renames it.
 `
@@ -142,6 +147,9 @@ func formatHistory(entries []SessionEntry) []byte {
 			b.WriteString("when: " + e.When.Local().Format(historyTime) + "\n")
 		}
 		b.WriteString("open: " + yesNo[e.Open] + "\n")
+		if e.Library {
+			b.WriteString("library: yes\n")
+		}
 		for _, ch := range e.Chapters {
 			key := "todo"
 			if ch.Done {
@@ -208,6 +216,8 @@ func parseHistory(r io.Reader) []SessionEntry {
 			}
 		case "open":
 			cur.Open = isYes(value)
+		case "library":
+			cur.Library = isYes(value)
 		case "done", "todo":
 			if value != "" {
 				cur.Chapters = append(cur.Chapters, SessionChapter{Label: value, Done: key == "done"})
@@ -349,7 +359,7 @@ func (c *Controller) restoreLocked() {
 		g := newGroup()
 		c.lastID++
 		g.id = c.lastID
-		g.title, g.url, g.adult, g.restored = e.Title, e.URL, e.Adult, true
+		g.title, g.url, g.adult, g.restored, g.fromLibrary = e.Title, e.URL, e.Adult, true, e.Library
 		g.todoIDs = map[*Job]string{}
 		if e.Adult {
 			c.addAdultTitleLocked(e.Title)
@@ -432,7 +442,7 @@ func (c *Controller) recordGroupLocked(g *group) {
 		chapters = append(chapters, SessionChapter{Label: label, Done: g.done[chapKey(chap)], ID: historyID(chap)})
 	}
 	e := c.touchLocked(g.url, g.title, g.adult)
-	e.Open = true
+	e.Open, e.Library = true, g.lib != nil
 	e.addChapters(chapters)
 }
 
@@ -566,7 +576,9 @@ func (c *Controller) ResumeCandidate() int {
 	defer c.mu.Unlock()
 	for i := len(c.groups) - 1; i >= 0; i-- {
 		g := c.groups[i]
-		if !g.restored {
+		// a library update's series is the library's to update, with its
+		// entry's settings, not the window's to download
+		if !g.restored || g.fromLibrary {
 			continue
 		}
 		for _, j := range g.jobs {

@@ -72,5 +72,11 @@
   "started": "downloading {{label}} ({{pages}} pages)",
   "correlating_one": "looking for duplicates among {{count}} file in the folder",
   "correlating_other": "looking for duplicates among {{count}} files in the folder",
-  "compared": "looking for duplicates: compared {{done}} of {{total}} files that share a size"
+  "compared": "looking for duplicates: compared {{done}} of {{total}} files that share a size",
+  "libraryQueued_one": "library: {{count}} series to update",
+  "libraryQueued_other": "library: {{count}} series to update",
+  "libraryUpdated": "library: {{title}} updated: {{saved}} saved, {{existing}} already there, {{failed}} failed",
+  "libraryFailed": "library: {{url}} failed: {{reason}}",
+  "libraryLanguageWritten": "folder language of {{title}} set once to {{language}}, written into {{path}}",
+  "libraryLanguageNotWritten": "folder language of {{title}} is {{language}}, but it couldn't be written into {{path}}: {{reason}}"
 }

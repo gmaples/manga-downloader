@@ -67,14 +67,30 @@ func SeriesFolderFor(root, title, lang string) string {
 }
 
 // GuessFolderLanguage is the folder language of a series that has none
-// written yet, for the library to write once: the tag of the series'
-// folder already in root (see SeriesFolderDir; FolderLanguageNone for an
-// untagged one), so existing folders keep their names, else FolderLanguage's
-// guess from chapters and the series, else FolderLanguageNone
+// written yet, for the library to write once. The language the series tells
+// for sure comes first (FolderLanguage's guess from its chapters, the
+// language filter and the site), so a second series of the same title in
+// another language gets a folder tagged with its own language rather than
+// the first one's: an existing folder is kept for a known language only
+// when it's the untagged one and already holds a file this update would
+// write (see holdsFilesOf), so a series saved there before keeps its files.
+// When nothing tells, the series' folder already in root is kept (see
+// SeriesFolderDir; FolderLanguageNone for an untagged one), else
+// FolderLanguageNone.
 func (s *Series) GuessFolderLanguage(chapters grabber.Filterables) string {
 	root, filter := "", ""
 	if s.settings != nil {
 		root, filter = s.settings.OutputDir, s.settings.Language
+	}
+	declared := ""
+	if p, ok := s.Site.(grabber.PageLanguager); ok {
+		declared = p.PageLanguage()
+	}
+	if tag := FolderLanguage(chapters, filter, s.Languages, s.Title, declared); tag != "" {
+		if plain := SeriesDir(root, s.Title, ""); s.holdsFilesOf(plain, chapters) {
+			return FolderLanguageNone
+		}
+		return tag
 	}
 	dir := SeriesFolderDir(root, s.Title)
 	if info, err := os.Stat(dir); err == nil && info.IsDir() {
@@ -84,15 +100,42 @@ func (s *Series) GuessFolderLanguage(chapters grabber.Filterables) string {
 		name := filepath.Base(dir)
 		return name[strings.LastIndex(name, " [")+2 : len(name)-1]
 	}
-	declared := ""
-	if p, ok := s.Site.(grabber.PageLanguager); ok {
-		declared = p.PageLanguage()
-	}
-	if tag := FolderLanguage(chapters, filter, s.Languages, s.Title, declared); tag != "" {
-		return tag
-	}
 
 	return FolderLanguageNone
+}
+
+// holdsFilesOf reports whether dir holds a file a download of chapters with
+// the series' settings would write, by the names --skip-existing checks: a
+// chapter's, a volume's or the bundle's
+func (s *Series) holdsFilesOf(dir string, chapters grabber.Filterables) bool {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() || s.Site == nil {
+		return false
+	}
+	format := s.Site.GetFormat()
+	for _, chap := range chapters {
+		if name, err := packer.ChapterName(s.Title, s.Site.GetFilenameTemplate(), format, grabber.ChapterOf(chap)); err == nil && packer.Exists(dir, name) {
+			return true
+		}
+	}
+	if s.settings == nil {
+		return false
+	}
+	if s.settings.Bundle {
+		if name, err := s.bundleName(chapters, AllChaptersRange(chapters).String()); err == nil && packer.Exists(dir, name) {
+			return true
+		}
+	}
+	if spec, err := ParseVolumes(s.settings.Volumes); err == nil && spec != nil {
+		if volumes, _, err := GroupVolumes(chapters, spec); err == nil {
+			for _, v := range volumes {
+				if name, err := s.volumeName(v); err == nil && packer.Exists(dir, name) {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
 }
 
 // SeriesFolderDir is the folder of a series inside root when saving into series
@@ -324,6 +367,17 @@ func (s *Series) WithOutputDir(dir string) *Series {
 	// dir is already the series' folder, so Dir doesn't add another
 	settings.SeriesFolder = false
 	c.settings = &settings
+
+	return &c
+}
+
+// WithLimitsDir returns a copy of the series whose pacing files
+// (site-rate-limits.txt, site-parallel.txt, site-mirrors.txt) are the ones
+// in dir, whatever folder it saves into: for a front end whose downloads
+// save into several roots but share one set of pacing files
+func (s *Series) WithLimitsDir(dir string) *Series {
+	c := *s
+	c.limitsDir = dir
 
 	return &c
 }

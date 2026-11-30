@@ -5,7 +5,19 @@
 import * as app from '../wailsjs/go/main/App';
 import { BrowserOpenURL, ClipboardGetText, EventsOn } from '../wailsjs/runtime/runtime';
 import type { LangPref } from './i18n';
-import type { Chapter, ChapterMark, DeleteInfo, DeleteProgress, HistoryItem, SessionItem, LogLine, Options, State } from './types';
+import type {
+  Chapter,
+  ChapterMark,
+  DeleteInfo,
+  DeleteProgress,
+  HistoryItem,
+  Library,
+  LibraryRef,
+  SessionItem,
+  LogLine,
+  Options,
+  State,
+} from './types';
 
 export type Unsubscribe = () => void;
 
@@ -90,6 +102,20 @@ export interface Api {
   deleteSeries?(permanentOK: boolean): Promise<void>;
   /** Answers the dedupe's question (State.permanent): yes deletes the duplicates for good */
   answerPermanent?(id: number, yes: boolean): Promise<void>;
+  /** series.yaml as it is now, with how each series' last update went (the Library tab) */
+  library?(): Promise<Library>;
+  /** Adds the loaded series to series.yaml, with the language and group it was loaded with */
+  libraryAdd?(): Promise<void>;
+  /** Changes the keys of changes in the entry, and only those ("" takes one out); the file's comments stay */
+  librarySet?(at: number, key: string, changes: Record<string, string>): Promise<void>;
+  /** Takes the entry out of series.yaml; its files stay */
+  libraryRemove?(at: number, key: string): Promise<void>;
+  /** Downloads what's missing of the entries of refs (every series for []), one after another, each as a group */
+  libraryUpdate?(refs: LibraryRef[]): Promise<void>;
+  /** Stops the series updating, and starts none of the ones waiting */
+  libraryStop?(): Promise<void>;
+  /** Opens the folder of series.yaml in the file manager */
+  libraryShowFile?(): Promise<void>;
 
   // Pushes. Each returns a function that stops the callback.
   onState(cb: (s: State) => void): Unsubscribe;
@@ -180,6 +206,13 @@ export function createWailsApi(): Api {
     deleteInfo: () => app.DeleteInfo(),
     deleteSeries: (permanentOK) => app.DeleteSeries(permanentOK),
     answerPermanent: (id, yes) => app.AnswerPermanent(id, yes),
+    library: () => app.Library() as unknown as Promise<Library>,
+    libraryAdd: () => app.LibraryAdd(),
+    librarySet: (at, key, changes) => app.LibrarySet(at, key, changes),
+    libraryRemove: (at, key) => app.LibraryRemove(at, key),
+    libraryUpdate: (refs) => app.LibraryUpdate(refs),
+    libraryStop: () => app.LibraryStop(),
+    libraryShowFile: () => app.LibraryShowFile(),
 
     onState: (cb) => state.subscribe(cb),
     onChapters: (cb) => chapters.subscribe(cb),

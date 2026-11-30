@@ -54,6 +54,34 @@ export function History() {
   return window['go']['main']['App']['History']();
 }
 
+export function Library() {
+  return window['go']['main']['App']['Library']();
+}
+
+export function LibraryAdd() {
+  return window['go']['main']['App']['LibraryAdd']();
+}
+
+export function LibraryRemove(arg1, arg2) {
+  return window['go']['main']['App']['LibraryRemove'](arg1, arg2);
+}
+
+export function LibrarySet(arg1, arg2, arg3) {
+  return window['go']['main']['App']['LibrarySet'](arg1, arg2, arg3);
+}
+
+export function LibraryShowFile() {
+  return window['go']['main']['App']['LibraryShowFile']();
+}
+
+export function LibraryStop() {
+  return window['go']['main']['App']['LibraryStop']();
+}
+
+export function LibraryUpdate(arg1) {
+  return window['go']['main']['App']['LibraryUpdate'](arg1);
+}
+
 export function Load(arg1) {
   return window['go']['main']['App']['Load'](arg1);
 }

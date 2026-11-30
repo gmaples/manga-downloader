@@ -5,6 +5,8 @@ package cmd
 import (
 	"testing"
 
+	"github.com/spf13/pflag"
+
 	"github.com/elboletaire/manga-downloader/library"
 )
 
@@ -22,5 +24,22 @@ func TestLibraryKeysAreFlags(t *testing.T) {
 	}
 	if rootCmd.Flags().Lookup("folder-language") == nil {
 		t.Error("no --folder-language flag")
+	}
+}
+
+// every download flag is a series.yaml key, so a flag added to the download
+// command goes through downloadflags; only the actions aren't keys
+func TestDownloadFlagsAreLibraryKeys(t *testing.T) {
+	keys := map[string]bool{}
+	for _, k := range library.Keys() {
+		keys[k] = true
+	}
+	actions := map[string]bool{"delete-series": true, "force": true, "version": true, "help": true}
+	for _, fs := range []*pflag.FlagSet{rootCmd.Flags(), rootCmd.PersistentFlags()} {
+		fs.VisitAll(func(f *pflag.Flag) {
+			if !actions[f.Name] && !keys[f.Name] {
+				t.Errorf("--%s isn't a series.yaml key: register it in downloadflags", f.Name)
+			}
+		})
 	}
 }

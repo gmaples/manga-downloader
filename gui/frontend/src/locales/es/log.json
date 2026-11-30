@@ -72,5 +72,11 @@
   "started": "descargando {{label}} ({{pages}} páginas)",
   "correlating_one": "buscando duplicados entre {{count}} archivo de la carpeta",
   "correlating_other": "buscando duplicados entre {{count}} archivos de la carpeta",
-  "compared": "buscando duplicados: {{done}} de {{total}} archivos del mismo tamaño comparados"
+  "compared": "buscando duplicados: {{done}} de {{total}} archivos del mismo tamaño comparados",
+  "libraryQueued_one": "biblioteca: {{count}} serie por actualizar",
+  "libraryQueued_other": "biblioteca: {{count}} series por actualizar",
+  "libraryUpdated": "biblioteca: {{title}} actualizada: {{saved}} guardados, {{existing}} ya estaban, {{failed}} fallidos",
+  "libraryFailed": "biblioteca: {{url}} ha fallado: {{reason}}",
+  "libraryLanguageWritten": "el idioma de la carpeta de {{title}} se ha fijado en {{language}} y se ha escrito en {{path}}",
+  "libraryLanguageNotWritten": "el idioma de la carpeta de {{title}} es {{language}}, pero no se ha podido escribir en {{path}}: {{reason}}"
 }

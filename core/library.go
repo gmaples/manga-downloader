@@ -15,13 +15,8 @@ import (
 type LibraryUpdate struct {
 	// Dir is the folder the series saved into
 	Dir string
-	// FolderLanguage is the folder language the run used; Guessed when the
-	// entry had none and the update guessed it (see GuessFolderLanguage)
-	FolderLanguage string
-	Guessed        bool
-	// WriteErr is why the guess couldn't be written into the file; the
-	// update still used it
-	WriteErr error
+	// LibraryGuess is the fork's folder language of the update (library_fork.go)
+	LibraryGuess
 	// Locked counts the chapters left out because they can't be read logged out
 	Locked int
 	// Saved, Existing and Failed count the files saved, the ones already
@@ -31,53 +26,62 @@ type LibraryUpdate struct {
 
 // UpdateLibrary downloads what's missing of the series for the library:
 // every chapter listed, the locked ones left out, with the settings it was
-// opened with (the entry's, see library.File.Settings). With series folders
-// on and no folder language given, the folder language is guessed once
-// (GuessFolderLanguage) and passed to write, which writes it into the
-// entry; a failed write is reported in WriteErr and the run goes on with the
-// guess. skip is the settings' --skip-pages, from Validate.
+// opened with (the entry's, see library.File.Settings), after PrepareLibrary.
+// skip is the settings' --skip-pages, from Validate.
 func (s *Series) UpdateLibrary(ctx context.Context, skip []ranges.Range, write func(lang string) error, ev Events) (LibraryUpdate, error) {
-	var u LibraryUpdate
-	if ev == nil {
-		ev = NoEvents{}
-	}
-	chapters, locked := SplitLocked(s.Chapters)
-	u.Locked = len(locked)
-	if s.settings.SeriesFolder && s.settings.FolderLanguage == "" {
-		u.FolderLanguage, u.Guessed = s.GuessFolderLanguage(chapters), true
-		if write != nil {
-			u.WriteErr = write(u.FolderLanguage)
-		}
-		// a copy, so the settings the caller passed keep what the file says
-		settings := *s.settings
-		settings.FolderLanguage = u.FolderLanguage
-		s = s.WithSettings(&settings)
-	} else {
-		u.FolderLanguage = s.settings.FolderLanguage
-	}
-	u.Dir = s.Dir()
+	s, chapters, u := s.PrepareLibrary(write)
 	if len(chapters) == 0 {
 		return u, nil
 	}
+	if _, err := s.DownloadLibrary(ctx, chapters, skip, &u, ev); err != nil && !errors.Is(err, ErrExists) {
+		return u, err
+	}
 
+	return u, nil
+}
+
+// DownloadLibrary is the download of a library update, with the series and
+// the chapters PrepareLibrary returned: every one of them (the range is all
+// of them), counted into u's Saved, Existing and Failed. It returns what
+// Download returns; a bundle already there (ErrExists) counts as existing,
+// not as a failure.
+func (s *Series) DownloadLibrary(ctx context.Context, chapters grabber.Filterables, skip []ranges.Range, u *LibraryUpdate, ev Events) (string, error) {
+	if ev == nil {
+		ev = NoEvents{}
+	}
 	c := &libraryCounter{Events: ev}
 	rng := AllChaptersRange(chapters).String()
-	_, err := s.Download(ctx, chapters, skip, rng, c)
+	file, err := s.Download(ctx, chapters, skip, rng, c)
 	u.Saved, u.Existing, u.Failed = int(c.saved.Load()), int(c.existing.Load()), int(c.failed.Load())
+	exists := errors.Is(err, ErrExists)
 	if s.settings.Bundle {
 		switch {
-		case errors.Is(err, ErrExists):
+		case exists:
 			u.Existing++
-			err = nil
 		case err == nil:
 			u.Saved++
 		}
 	}
-	if err != nil {
+	if err != nil && !exists {
 		u.Failed++
 	}
 
-	return u, err
+	return file, err
+}
+
+// PrepareLibrary is the start of a library update, before anything is
+// downloaded: the chapters to download (every chapter listed, the locked
+// ones left out), the series to download them with and its folder. In the
+// fork the folder language is guessed once first (see guessLibraryFolder),
+// with write writing it into the entry.
+func (s *Series) PrepareLibrary(write func(lang string) error) (*Series, grabber.Filterables, LibraryUpdate) {
+	var u LibraryUpdate
+	chapters, locked := SplitLocked(s.Chapters)
+	u.Locked = len(locked)
+	s, u.LibraryGuess = s.guessLibraryFolder(chapters, write)
+	u.Dir = s.Dir()
+
+	return s, chapters, u
 }
 
 // libraryCounter passes every event on and counts the files saved, the ones

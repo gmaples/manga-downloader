@@ -72,5 +72,11 @@
   "started": "es baixa {{label}} ({{pages}} pàgines)",
   "correlating_one": "es busquen duplicats entre {{count}} fitxer de la carpeta",
   "correlating_other": "es busquen duplicats entre {{count}} fitxers de la carpeta",
-  "compared": "es busquen duplicats: {{done}} de {{total}} fitxers de la mateixa mida comparats"
+  "compared": "es busquen duplicats: {{done}} de {{total}} fitxers de la mateixa mida comparats",
+  "libraryQueued_one": "biblioteca: {{count}} sèrie per actualitzar",
+  "libraryQueued_other": "biblioteca: {{count}} sèries per actualitzar",
+  "libraryUpdated": "biblioteca: {{title}} actualitzada: {{saved}} desats, {{existing}} ja hi eren, {{failed}} fallits",
+  "libraryFailed": "biblioteca: {{url}} ha fallat: {{reason}}",
+  "libraryLanguageWritten": "l'idioma de la carpeta de {{title}} s'ha fixat a {{language}} i s'ha escrit a {{path}}",
+  "libraryLanguageNotWritten": "l'idioma de la carpeta de {{title}} és {{language}}, però no s'ha pogut escriure a {{path}}: {{reason}}"
 }

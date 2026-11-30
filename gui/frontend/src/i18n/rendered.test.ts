@@ -10,6 +10,8 @@ import { DownloadDock } from '../DownloadDock';
 import { DeleteSeriesDialog } from '../DeleteSeriesDialog';
 import { PermanentDialog } from '../PermanentDialog';
 import { HistoryDialog, HistoryRow } from '../HistoryDialog';
+import { LibraryView } from '../LibraryPanel';
+import { sampleLibrary } from '../LibraryPanel.test-data';
 import { Check, SelectField, Segmented, Switch, TextField } from '../fields';
 import { LogDrawer, StatusBar } from '../LogPanel';
 import { MaskedTitle } from '../Masked';
@@ -330,6 +332,25 @@ function components({ state, chapters, selected, log }: Snapshot): Screen[] {
       onAnswer: noop,
     }),
   });
+  for (const editing of ['', 'https://example.com/a']) {
+    list.push({
+      file: 'LibraryPanel.tsx',
+      name: editing === '' ? 'LibraryView' : 'LibraryView editing',
+      element: createElement(LibraryView, {
+        lib: sampleLibrary,
+        error: '',
+        loadedURL: state.loaded ? state.url : '',
+        editing,
+        onAdd: noop,
+        onUpdate: noop,
+        onStop: noop,
+        onSave: noop,
+        onRemove: noop,
+        onShowFile: noop,
+        onLoad: noop,
+      }),
+    });
+  }
   if (state.update?.oneClick) {
     list.push({
       file: 'UpdateDialog.tsx',

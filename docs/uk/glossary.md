@@ -84,7 +84,6 @@
 ## Назви параметрів
 
 - Series folders: Папки для серій
-- Guess language: Визначати мову
 - Skip existing files: Пропускати наявні файли
 - Age check / I am over: Перевірка віку / Мені вже виповнилося
 - Format: Формат; Folder (raw images): Папка
@@ -101,6 +100,20 @@
 - Delete series: Видалити серію
 - Adult title: [Для дорослих]
 - VPN?: VPN? (без перекладу)
+
+## Бібліотека
+
+- Library (tab): Бібліотека
+- entry (of series.yaml): запис
+- key / option (of an entry): ключ; параметр — у підказках форми
+- Add this series: Додати цю серію
+- Update / Update all: Оновити / Оновити всі
+- Edit: Змінити
+- Remove (from the library): Прибрати — файли залишаються; «Видалити» лише для файлів.
+- Stop: Зупинити
+- already there: уже було — у лічильнику «3 уже було».
+- folder language: мова папки
+- pacing files: файли темпу
 
 ## Стани розділу
 

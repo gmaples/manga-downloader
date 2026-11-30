@@ -700,23 +700,9 @@ func (c *Controller) listingFor(url string, s *grabber.Settings, reuse grabber.S
 	if site != nil {
 		setSiteSettings(site, s)
 	} else {
-		var siteErrs []error
-		site, siteErrs = c.identify(url, s)
-		// what was tried on an unknown site is the load's error, not a check
-		var unknown *grabber.NotRecognisedError
-		for _, err := range siteErrs {
-			if errors.As(err, &unknown) {
-				continue
-			}
-			c.addMsg(LogWarn, msg("log.siteCheck", map[string]any{"reason": err.Error()}))
-		}
-		if site == nil {
-			// the checks' errors stay under the message, for Controller.VPNHint
-			checks := errors.Join(siteErrs...)
-			if unknown != nil {
-				return nil, nil, uiErr("errors.siteUnknownTried", map[string]any{"reason": unknown.Detail()}, checks)
-			}
-			return nil, nil, uiErr("errors.siteUnknown", nil, checks)
+		var err error
+		if site, err = c.identifySite(url, s); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -729,6 +715,30 @@ func (c *Controller) listingFor(url string, s *grabber.Settings, reuse grabber.S
 	c.mu.Unlock()
 
 	return listing, site, nil
+}
+
+// identifySite finds the site of url, logging the checks that failed; a URL
+// no site takes is an error saying what was tried
+func (c *Controller) identifySite(url string, s *grabber.Settings) (grabber.Site, error) {
+	site, siteErrs := c.identify(url, s)
+	// what was tried on an unknown site is the load's error, not a check
+	var unknown *grabber.NotRecognisedError
+	for _, err := range siteErrs {
+		if errors.As(err, &unknown) {
+			continue
+		}
+		c.addMsg(LogWarn, msg("log.siteCheck", map[string]any{"reason": err.Error()}))
+	}
+	if site == nil {
+		// the checks' errors stay under the message, for Controller.VPNHint
+		checks := errors.Join(siteErrs...)
+		if unknown != nil {
+			return nil, uiErr("errors.siteUnknownTried", map[string]any{"reason": unknown.Detail()}, checks)
+		}
+		return nil, uiErr("errors.siteUnknown", nil, checks)
+	}
+
+	return site, nil
 }
 
 // setSiteSettings points a site at the settings it reads from, as the

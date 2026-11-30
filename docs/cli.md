@@ -354,31 +354,65 @@ series:
     folder-language: uk   # written by the first run
 ~~~
 
-- **Keys:** `defaults` and each entry take the long options of a download,
-  without the dashes (`output-dir`, `format`, `language`, `scanlator`,
-  `volumes`, `skip-pages`, `filename-template`, `bundle`, `series-folder`,
-  `folder-language` and the rest of the options table). An unknown key, or a
-  value of the wrong kind, stops the run before anything is fetched, naming
-  its line.
+- **Keys:** `defaults` and each entry take every long option of a download
+  but `--delete-series`, `--force` and `--version`, without the dashes
+  (`output-dir`, `format`, `language`, `scanlator`, `volumes`, `skip-pages`,
+  `filename-template`, `bundle`, `series-folder`, `folder-language` and the
+  rest of the options table), and read each value as the option reads it on
+  the command line. An unknown key, or a
+  value of the wrong kind, fails that entry, naming its line, and the other
+  entries are updated; in `defaults` it fails every entry. A file that isn't
+  YAML, or holds a second document after a `---` line, stops the run before
+  anything is fetched.
+- **Quoting:** a value can be written as it is, in single quotes or in double
+  quotes, as YAML reads them. A Windows path is best as it is
+  (`output-dir: J:\Manga`) or in single quotes (`'J:\Manga'`): in double quotes
+  a backslash starts an escape, so `"J:\Manga"` doesn't read, and has to be
+  `"J:\\Manga"`. In single quotes an apostrophe is written twice
+  (`scanlator: 'Kaguya''s Team'`); the program writes a value with an
+  apostrophe that way.
+- **One series in two languages:** the same url can be listed twice with a
+  different `language` each; each entry is its own series, with its own
+  folder. The same url and language twice is refused (the second entry fails).
 - **Precedence:** an entry's keys win over the command line's flags, which win
   over `defaults`. With no `output-dir` anywhere, `-o` (or its default, the
   current folder) is used.
+- **Docker:** the image always passes `-o /downloads`, so there every series
+  saves under `/downloads`, whatever `defaults: output-dir` says; an entry's
+  own `output-dir` still wins, and must be a path inside the container. Give
+  the file's path in the container:
+  `docker run --rm -it -v "$PWD:/downloads" elboletaire/manga-downloader library /downloads/series.yaml`.
 - **Series folders:** on unless an entry or `defaults` says
-  `series-folder: false`, and the same for `skip-existing`.
-- **Folder language:** an entry with no `folder-language` gets one at its
-  first update, written into its entry, once. A folder of the series already
-  there gives it: its `[xx]`, or `none` for an untagged folder, so existing
-  files are found. Otherwise it's guessed from the chapters' languages, the
-  language filter, the site's languages, the page's declared language or the
-  title's letters, and `none` when nothing tells. A written value is never
+  `series-folder: false`. A library update always skips the files already
+  there, so `skip-existing: false` fails its entry.
+- **Folder language:** an entry with no `folder-language` (or an empty one)
+  gets one at its first update with chapters to read, written into that
+  entry, once. The series' own language comes first: the chapters'
+  languages, the language filter, the site's languages, the page's declared
+  language or the title's letters. So a second series of the same title in
+  another language gets a folder of its own (`One Piece [es]` next to
+  `One Piece [en]`), never the first one's. When nothing tells the language,
+  a folder of the series already there gives it (its `[xx]`, or `none` for an
+  untagged folder), so existing files are found, else `none`. A series whose
+  chapters are all locked guesses nothing yet. A written value is never
   changed. Writing that line is the only change made to the file: comments,
   order and spacing stay.
-- **Failures:** a series that fails (the site down, a bad value) is reported,
-  and the next one goes on. The run ends with a summary of each series (saved,
+- **Failures:** a series that fails (the site down, a bad value, a typo) is
+  reported, and the next one goes on. The run ends with a summary of each series (saved,
   already there, failed), and exit code 1 when anything failed.
+- **Checks:** the run doesn't wait for a person. A site whose check a
+  headless browser can't pass (a Cloudflare challenge) fails its series at
+  once instead of opening a browser window, and so does a page waiting for
+  you to solve a puzzle. Download that series once on its own to pass the
+  check, then update again: the browser keeps a passed check's cookies for
+  later runs, for as long as the site lets them last. A site that always
+  opens a window still opens it, and passes the checks it passes by itself.
 
 `library --list` prints each entry and the settings it would download with,
 saying where each came from, without downloading anything.
+
+The desktop app's Library tab shows the same file as a list to add to, edit
+and update (see the app guide's *Library* section).
 
 ~~~bash
 manga-downloader library

@@ -70,7 +70,7 @@ func TestParse(t *testing.T) {
 	}
 }
 
-// a file that doesn't parse, an unknown key, or a value of the wrong kind
+// a file that doesn't parse, or isn't a defaults block and a series list,
 // fails with its line
 func TestParseErrors(t *testing.T) {
 	tests := []struct {
@@ -78,17 +78,10 @@ func TestParseErrors(t *testing.T) {
 	}{
 		{"broken yaml", "series:\n  - url: a\n    format: [cbz\n", "line"},
 		{"unknown top key", "defaults: {}\nsereis: []\n", `line 2: unknown key "sereis"`},
-		{"unknown option", "series:\n  - url: a\n    fromat: cbz\n", `line 3: unknown key "fromat"`},
-		{"unknown default", "defaults:\n  output: x\n", `line 2: unknown key "output"`},
-		{"no url", "series:\n  - format: cbz\n", "line 2: an entry has no url"},
-		{"empty url", "series:\n  - url: \"\"\n", "an entry has no url"},
-		{"a list value", "series:\n  - url: a\n    language: [en, es]\n", "line 3: language must be a single value"},
-		{"not a bool", "series:\n  - url: a\n    bundle: maybe\n", "line 3: bundle: must be true or false"},
-		{"not a number", "defaults:\n  jpeg-quality: high\n", "line 2: jpeg-quality: must be a whole number"},
 		{"series not a list", "series:\n  url: a\n", "series must be a list"},
-		{"entry not a mapping", "series:\n  - https://a\n", "each entry of series must be a url"},
-		{"twice", "series:\n  - url: a\n    format: cbz\n    format: pdf\n", "line 4: format is given twice"},
 		{"not a mapping", "- url: a\n", "the file must hold a defaults block and a series list"},
+		{"a second document", "series:\n  - url: a\n---\nseries:\n  - url: b\n", "line 3: the file holds one document"},
+		{"a backslash in double quotes", "defaults:\n  output-dir: \"J:\\Manga\"\n", "in double quotes a backslash starts an escape"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -100,13 +93,94 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+// a problem of one entry (an unknown key, a value of the wrong kind) fails
+// that entry only: the file reads, and the other entries work
+func TestParseEntryErrors(t *testing.T) {
+	tests := []struct {
+		name, entry, want string
+	}{
+		{"unknown option", "  - url: a\n    fromat: cbz\n", `line 3: unknown key "fromat"`},
+		{"no url", "  - format: cbz\n", "line 2: an entry has no url"},
+		{"empty url", "  - url: \"\"\n", "an entry has no url"},
+		{"a list value", "  - url: a\n    language: [en, es]\n", "line 3: language must be a single value"},
+		{"not a bool", "  - url: a\n    bundle: maybe\n", "line 3: bundle: must be true or false"},
+		{"entry not a mapping", "  - https://a\n", "each entry of series must be a url"},
+		{"twice", "  - url: a\n    format: cbz\n    format: pdf\n", "line 4: format is given twice"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, err := Parse([]byte("series:\n" + tt.entry + "  - url: https://good\n    format: pdf\n"))
+			if err != nil {
+				t.Fatalf("Parse = %v, want the file to read", err)
+			}
+			if len(f.Series) != 2 {
+				t.Fatalf("%d entries, want 2", len(f.Series))
+			}
+			bad, good := f.Series[0], f.Series[1]
+			if bad.Err == nil || !strings.Contains(bad.Err.Error(), tt.want) {
+				t.Errorf("bad entry's Err = %v, want %q", bad.Err, tt.want)
+			}
+			if _, err := f.Settings(grabber.Settings{}, nil, bad); err == nil {
+				t.Error("the bad entry's settings worked")
+			}
+			s, err := f.Settings(grabber.Settings{}, nil, good)
+			if good.Err != nil || err != nil || s.Format != "pdf" {
+				t.Errorf("good entry = %+v, %v; settings %+v", good, err, s)
+			}
+		})
+	}
+}
+
+// a bad defaults block fails every entry, and the entries still read
+func TestParseDefaultsError(t *testing.T) {
+	f, err := Parse([]byte("defaults:\n  output: x\n  format: pdf\nseries:\n  - url: a\n"))
+	if err != nil || f.DefaultsErr == nil || !strings.Contains(f.DefaultsErr.Error(), `line 2: unknown key "output"`) || len(f.Series) != 1 {
+		t.Fatalf("Parse = %+v, %v", f, err)
+	}
+	if _, err := f.Settings(grabber.Settings{}, nil, f.Series[0]); err == nil || !strings.Contains(err.Error(), "defaults: line 2") {
+		t.Errorf("settings = %v, want the defaults' error", err)
+	}
+	if f.Defaults["format"].Text != "pdf" {
+		t.Errorf("the good default was dropped: %+v", f.Defaults)
+	}
+}
+
+// one url can be listed once per language; the same url and language twice
+// is the same series, and the second entry is refused
+func TestParseSameSeriesTwice(t *testing.T) {
+	f, err := Parse([]byte("series:\n  - url: a\n    language: en\n  - url: a\n    language: es\n  - url: a\n    language: en\n"))
+	if err != nil || len(f.Series) != 3 {
+		t.Fatalf("Parse = %+v, %v", f, err)
+	}
+	if f.Series[0].Err != nil || f.Series[1].Err != nil {
+		t.Errorf("one url in two languages: %v, %v", f.Series[0].Err, f.Series[1].Err)
+	}
+	if err := f.Series[2].Err; err == nil || !strings.Contains(err.Error(), "the same series as line 2") {
+		t.Errorf("the same url and language again: %v", err)
+	}
+	if f.Series[0].Key() == f.Series[1].Key() {
+		t.Error("two languages of one url share a key")
+	}
+	// an entry is found where it was read, else by its key
+	r := f.RefOf(1)
+	if got := f.Locate(r); got != 1 {
+		t.Errorf("Locate = %d, want 1", got)
+	}
+	if got := f.Locate(Ref{At: 0, Key: r.Key}); got != 1 {
+		t.Errorf("Locate of a moved entry = %d, want 1", got)
+	}
+	if got := f.Locate(Ref{At: 1, Key: EntryKey("gone", "")}); got != -1 {
+		t.Errorf("Locate of a missing entry = %d, want -1", got)
+	}
+}
+
 // Read names the file in its errors
 func TestReadNamesTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), FileName)
-	if err := os.WriteFile(path, []byte("series:\n  - url: a\n    fromat: cbz\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("series:\n  - url: a\n    format: [cbz\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Read(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "line 3") {
+	if _, err := Read(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "line") {
 		t.Errorf("Read = %v, want the path and the line", err)
 	}
 	if _, err := Read(filepath.Join(t.TempDir(), "missing.yaml")); !os.IsNotExist(err) {

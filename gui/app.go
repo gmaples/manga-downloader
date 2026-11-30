@@ -288,6 +288,8 @@ type State struct {
 	Destination string `json:"destination"`
 	// Permanent is the dedupe's open "delete for good?" question, null when none
 	Permanent *PermanentDTO `json:"permanent"`
+	// Library is the library's updates, for the Library tab
+	Library LibraryStatusDTO `json:"library"`
 }
 
 // VolumesDTO is the Volumes box ("" for the site's own volumes), the site's
@@ -435,6 +437,7 @@ func (a *App) State() State {
 		Options:            optionsOf(c.Settings()),
 		Destination:        c.Destination(),
 		Permanent:          c.PendingPermanent(),
+		Library:            libraryStatusDTO(c.LibraryStatus()),
 		Prefs:              c.Prefs(),
 		Version:            a.version,
 		ReleaseURL:         releaseURL(a.tag),

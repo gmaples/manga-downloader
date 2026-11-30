@@ -4,7 +4,8 @@
   "tabs": {
     "label": "Side panel",
     "options": "Options",
-    "activity": "Activity"
+    "activity": "Activity",
+    "library": "Library"
   },
   "resizeSide": "Resize the side panel",
   "download": "Download",

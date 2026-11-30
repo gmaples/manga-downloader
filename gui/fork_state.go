@@ -58,6 +58,9 @@ type forkState struct {
 	// of a restored group by label (see Resume)
 	resumeURL  string
 	resumeTodo map[string]bool
+
+	// lib is the Library tab's updates (see library.go)
+	lib libraryState
 	// resumeKeys are chapters by chapKey that Restart readied with
 	// resumeURL, and resumeStart has the load that selects them start them
 	// too (startPending, until FinishLoad starts it); see Restart

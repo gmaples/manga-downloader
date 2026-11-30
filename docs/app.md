@@ -270,6 +270,62 @@ A title the site rates 18+ (zenko.online and senkuro.com give a rating) shows as
 *[Adult Title]* until you click it, which shows it until the app closes. The
 log always writes *[Adult Title]* for it, in file and folder names too.
 
+## Library
+
+The Library tab, beside Options and Activity, keeps a list of series up to
+date. The list is `series.yaml` next to `gui.json`, the same file
+`manga-downloader library` reads (see the CLI guide's *Library* section for
+its format and keys), so the app and the command line share it.
+
+- **Add this series** adds the loaded series, with the language and
+  scanlation group it was loaded with. A series already in the list can't be
+  added twice; one url in another language can be listed by hand as an entry
+  of its own (see the CLI guide).
+- **Update all** downloads what's missing of every series in the list, one
+  after another; **Update** on a row does the same for that series alone.
+  Each series is a download of its own in the Activity tab, next to any other
+  download, with every chapter it doesn't have yet saved into its own folder.
+  **Stop** (or Cancel all) stops the series updating and the ones waiting.
+- **Edit** opens a row's options as fields named like the keys of
+  `series.yaml` (`language`, `scanlator`, `folder-language`, `format`,
+  `output-dir`, `volumes`, and any other key from the list below them). An
+  empty field takes the key out. **Save** writes only the fields you changed,
+  so a value written into the entry while the form was open (by an update, or
+  by hand) stays. **Remove** takes the series out of the list; its files
+  stay. Either changes only that entry's lines: the file's comments, order
+  and spacing stay as they were.
+- Each row shows the series' folder and how its last update went this
+  session ("12 saved, 3 already there, 1 failed"), or why it failed. A row
+  whose options don't work (a typo in a key, a value of the wrong kind) says
+  why, in the window's language, and only its update fails, without fetching
+  anything; the other rows update as usual.
+- **Restart** on a series' download in the Activity tab, or at the next start
+  for a series from the last session, goes through the library too: the
+  series updates again with its entry's options into its own folder, never
+  with the window's. The next start doesn't ready a library series for
+  Download either.
+
+A series starts from the app's options (format, file name template, image
+conversion, compression, JPEG quality, reading direction, dedupe), without
+what belongs to the loaded series: language, scanlation group, volumes,
+*Pack as*, skipped pages and folder language come only from `series.yaml`.
+Its `defaults` come next, then the series' own keys. With no `output-dir` in
+`defaults` or the entry, a series saves into a *Manga Downloader* folder
+inside the app's output folder. The pacing files (`site-rate-limits.txt`,
+`site-parallel.txt`, `site-mirrors.txt`) are always the ones in the app's
+output folder, the same ones one-off downloads read.
+
+The first update of a series with no `folder-language` writes one into its
+entry, once, as the command does: the series' own language first (from its
+chapters, the language filter and the site), so the same title in a second
+language gets a folder of its own; when nothing tells, the tag of its folder
+already there, else `none`. A written value is never
+changed, and one-off downloads never guess.
+
+The tab reads `series.yaml` again whenever it shows, the window gets the
+focus back, or an update changes, so an edit made by hand while the app is
+open shows at once and is never written over. *Show file* opens its folder.
+
 ## Sites without built-in support
 
 A site none of the built-in handlers knows is read by the generic reader. It looks for the series' chapter list in the page's links (the largest set of links that differ only in a number, under the series' address or with a word like "chapter" or "read" in them) and for a chapter's pages in its images (the largest set served from one folder). When the plain page has no chapter list, as on sites built as JavaScript apps, it renders the page in a hidden browser, scrolls it, and reads that, along with the data the page fetched. It never opens a browser window by itself.

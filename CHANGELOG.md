@@ -21,6 +21,97 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v26.0.0-series-folders.56 (2026-11-30): Library mode, the #502 gaps
+
+Branch `library-suggestions`, on `fork-library-3-app` (PR #52). The
+suggestions for the gaps against elboletaire's #502, from the Library mode
+review, that Greg said yes to.
+
+- **Keys are the download flags:** `series.yaml` takes every download flag
+  but `--delete-series`, `--force` and `--version`, and reads each value with
+  the flag's own parser. The flags are registered in one place
+  (`downloadflags`), so a new flag is a key with no other code.
+- **Fork-only parts apart:** the folder-language guess is one call in
+  `core/library_fork.go`, and the fork's own flags (`--age`,
+  `--folder-language`, `--dedupe`) are in `downloadflags/flags_fork.go`, so
+  the upstream cut leaves them out without edits.
+- **A check that needs a person fails at once in the CLI:** `library` doesn't
+  open a browser window for a check a headless browser can't pass, or wait
+  on a puzzle. That series fails, naming the site, and the list goes on. The
+  app's Library tab still opens the window, since the app runs other
+  downloads at the same time.
+- **Progress bars:** the library command shows the download's bars on a
+  terminal, and plain lines in a pipe or a log.
+- **Docs:** a Library line in the README's features, a Docker example, and the
+  note that the image's `-o /downloads` wins over `defaults: output-dir`.
+
+Checked: upstream's `make test`, `make test/demo`, `make test/gui` and
+`make check/website` pass; the browser tests for the new switch run against
+a real Chromium; the CLI on a pseudo-terminal and the app's Library tab (the
+browser-bridge build) on the demo sites. Not run on a Windows PC yet.
+
+## v26.0.0-series-folders.55 (2026-11-30): Library mode review fixes
+
+Branch `fork-library-3-app` (PR #52), after PR #45 was merged into master and
+up the library branches. Greg's answers to the Library mode review.
+
+- **Second language, own folder:** the folder language guess takes the
+  series' own language first, so the same title in another language gets
+  its own `Title [xx]` folder instead of the first one's. An untagged folder
+  is kept only when it already holds this series' files. The line is
+  written into the entry being updated, so one url listed in two languages
+  gets a value in each entry.
+- **A bad entry fails alone:** a typo or a value of the wrong kind fails
+  that entry, with its line; the others update. The app shows the problem
+  in the window's language, and the edit form can empty a typo's key.
+- **Restart and resume:** a library update's Restart in Activity, and a
+  library series from the last session (history.txt's `library: yes`), go
+  through the library with the entry's settings and folder; the next start
+  doesn't ready a library series for Download.
+- **Pacing files:** library updates read `site-rate-limits.txt`,
+  `site-parallel.txt` and `site-mirrors.txt` from the app's output folder,
+  like one-off downloads.
+- **Edit form:** Save writes only the keys changed, so a value written while
+  the form was open stays.
+- **Ukrainian:** папка, заблокований, параметри, counters number-first;
+  `docs/uk/app.md` has a Library section; the glossary has its terms.
+- **Translated errors:** the common file and settings mistakes
+  (`errors.library.*`, in all five languages).
+- **All-locked series:** no guess and no write until a chapter can be read.
+- **Quoting and edges:** a value with an apostrophe is written in single
+  quotes with the apostrophe doubled; a backslash error in double quotes
+  explains how to write a Windows path; `skip-existing: false`, the same url
+  and language twice, and a second YAML document are refused; an empty
+  `folder-language:` is filled in place; the CLI applies `browser-visible`.
+- **Dependency:** `go.yaml.in/yaml/v3` replaces `gopkg.in/yaml.v3`.
+
+## v26.0.0-series-folders.54 (2026-11-29): the Library tab
+
+Branch `fork-library-3-app`, on build 53's branch. Step 4 of the Library mode
+build plan (elboletaire's #502).
+
+- A Library tab beside Options and Activity lists `series.yaml`: each series'
+  title, folder, options and how its last update went. *Add this series*
+  adds the loaded series with its language and group; *Edit* and *Remove*
+  change only that entry's lines, keeping the file's comments.
+- *Update all* and *Update* download what's missing of each series, one after
+  another, each as a download of its own in Activity, with the folder
+  language guessed and written once as the command does. *Stop* and Cancel
+  all stop the queue.
+- With no `output-dir` in `defaults`, the app saves into *Manga Downloader*
+  inside its output folder (the command uses `-o`).
+- The tab reads the file again when it shows, when the window gets the focus
+  back and when an update changes, so hand edits are never written over.
+- Strings in all five window languages; the app guide has a Library section.
+
+Checked live in the real app (`wails dev` under Xvfb, driven by Playwright)
+with mangadex: a series added from the window, *Update all* saved it into
+`Title [en]` and wrote `folder-language: en`; a series added to the file by
+hand showed at the next focus, *Update* saved its 4 chapters into
+`Title [es-LA]` and kept the hand comment; *Edit* wrote `format: epub` in
+place; a second *Update all* left the file as it was; *Remove* took the entry
+out. Not yet run on the Windows PC.
+
 ## v26.0.0-series-folders.53 (2026-11-29): the library command
 
 Branch `fork-library-2-yaml`, commit `735c4c5`, on build 52's branch. Steps 2
