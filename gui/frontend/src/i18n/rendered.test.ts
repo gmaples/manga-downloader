@@ -264,6 +264,17 @@ function components({ state, chapters, selected, log }: Snapshot): Screen[] {
       name: 'Check',
       element: createElement(Check, { label: t('common.all'), checked: false, onChange: noop }),
     },
+    {
+      file: 'UrlHistory.tsx',
+      name: 'UrlHistory',
+      element: createElement(
+        'div',
+        null,
+        createElement(UrlHistoryButton, { history: openHistory }),
+        createElement(UrlHistoryList, { history: openHistory }),
+        createElement(UrlHistoryList, { history: { ...openHistory, shown: [] } }),
+      ),
+    },
   ];
   list.push(
     {
@@ -350,8 +361,8 @@ function components({ state, chapters, selected, log }: Snapshot): Screen[] {
 const openHistory: UrlHistory = {
   open: true,
   shown: [
-    { title: 'One Piece', url: 'https://example.com/op', site: 'https://example.com/', adult: false, when: 0, done: 1, todo: 0 },
-    { title: 'Night Garden', url: 'https://example.com/n', site: 'https://example.com/', adult: true, when: 0, done: 0, todo: 2 },
+    { title: 'One Piece', url: 'https://example.com/op', date: '2026-11-29T18:00:00Z' },
+    { title: 'Night Garden', url: 'https://example.com/n', date: '2026-11-27T09:30:00Z', adult: true },
   ],
   active: 0,
   toggle: noop,
@@ -359,7 +370,6 @@ const openHistory: UrlHistory = {
   typed: noop,
   onKeyDown: () => false,
   pick: noop,
-  clear: noop,
 };
 
 function render(element: ReactElement): string {

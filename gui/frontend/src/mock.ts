@@ -59,7 +59,7 @@ import type {
   ChapterMark,
   DeleteProgress,
   FilterChoice,
-  HistoryItem,
+  SessionItem,
   Job,
   LogLine,
   Message,
@@ -283,11 +283,10 @@ function defaultOptions(shot: boolean, epub: boolean): Options {
     jpegQuality: 90,
     compress: false,
     skipPages: '',
+    seriesFolder: false,
     skipExisting: false,
     filenameTemplate: TEMPLATE_DEFAULT,
     browserVisible: false,
-    seriesFolders: false,
-    guessLanguage: false,
     ageCheck: false,
     age: 18,
   };
@@ -482,7 +481,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
   // the downloads started, in the order they started (see MockGroup)
   let runs: MockGroup[] = [];
   // the history pop-up's series, newest first, as history.txt keeps them
-  let history: HistoryItem[] = MOCK_HISTORY.map((h) => ({ ...h }));
+  let history: SessionItem[] = MOCK_HISTORY.map((h) => ({ ...h }));
   let lastRunID = 0;
   // the selection Download was last pressed with, by URL, as the backend's started
   const started = new Map<string, Set<number>>();
@@ -1569,6 +1568,13 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       prefs.simpleStart = on;
       push();
     },
+    // a fixed history, so screenshots don't change from day to day
+    async history() {
+      return [
+        { title: 'One Piece', url: 'https://example.com/manga/one-piece', date: '2026-11-29T18:00:00Z' },
+        { title: 'Vinland Saga', url: 'https://example.com/manga/vinland-saga', date: '2026-11-27T09:30:00Z' },
+      ];
+    },
     async setPaneSizes(side, log) {
       prefs.sideWidth = side;
       prefs.logHeight = log;
@@ -1580,7 +1586,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     async cancelGroup(id) {
       cancelRuns((g) => g.id === id);
     },
-    async history() {
+    async sessionHistory() {
       return history.map((h) => ({ ...h }));
     },
     async clearHistory() {

@@ -4,6 +4,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { useI18n } from './i18n/react';
+import type { HistoryItem, SessionItem } from './types';
 
 const revealed = new Set<string>();
 const listeners = new Set<() => void>();
@@ -65,4 +66,18 @@ export function MaskedTitle({ title, adult }: { title: string; adult: boolean })
       {t('common.adultTitle')}
     </button>
   );
+}
+
+/**
+ * The URL box's history (history.json) with each series history.txt rates
+ * 18+ marked adult, so the drop-down masks it; the history as it is when
+ * history.txt can't be read
+ */
+export async function maskHistory(
+  history: Promise<HistoryItem[]>,
+  session: Promise<SessionItem[]>,
+): Promise<HistoryItem[]> {
+  const items = await history;
+  const adult = new Set((await session.catch(() => [] as SessionItem[])).filter((s) => s.adult).map((s) => s.url));
+  return items.map((i) => (adult.has(i.url) ? { ...i, adult: true } : i));
 }

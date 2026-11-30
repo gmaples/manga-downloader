@@ -49,11 +49,11 @@ func runTwoChapters(t *testing.T, c *Controller, fn func(*grabber.Settings)) *Su
 
 var twoChapters = []string{"Test Series 1 - Chapter 1.cbz", "Test Series 2 - Chapter 2.cbz"}
 
-// with Series Folders off nothing changes: the files go to the picked folder
-func TestSeriesFoldersOffKeepsThePickedFolder(t *testing.T) {
+// with Series folder off nothing changes: the files go to the picked folder
+func TestSeriesFolderOffKeepsThePickedFolder(t *testing.T) {
 	c, _, dir := newTestController(t, false, nil, chapters(2, 1)...)
 
-	s := runTwoChapters(t, c, func(s *grabber.Settings) { s.GuessLanguage = true })
+	s := runTwoChapters(t, c, func(*grabber.Settings) {})
 
 	if s.Dir != dir {
 		t.Errorf("summary dir %q, want %q", s.Dir, dir)
@@ -64,7 +64,7 @@ func TestSeriesFoldersOffKeepsThePickedFolder(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		if e.IsDir() {
-			t.Errorf("made a folder %q with Series Folders off", e.Name())
+			t.Errorf("made a folder %q with Series folder off", e.Name())
 		}
 	}
 	if d := c.Destination(); d != dir {
@@ -72,53 +72,46 @@ func TestSeriesFoldersOffKeepsThePickedFolder(t *testing.T) {
 	}
 }
 
-func TestSeriesFoldersSaveIntoTheSeriesFolder(t *testing.T) {
-	tests := []struct {
-		name  string
-		guess bool
-		want  string
-	}{
-		{"without language", false, "Test Series"},
-		// the fake listing names no language and its titles are Latin, so
-		// nothing tells the language with confidence: no tag
-		{"with language, none known", true, "Test Series"},
+// with Series folder on the files go into a folder named after the series,
+// with no language tag: a one-off never guesses one
+func TestSeriesFolderSavesIntoTheSeriesFolder(t *testing.T) {
+	c, base, root := newTestController(t, false, nil, chapters(2, 1)...)
+	site := &languageSite{fakeSite: base, options: grabber.FilterOptions{Values: []string{"en", "es"}, All: true}}
+	c.identify = func(_ string, s *grabber.Settings) (grabber.Site, []error) {
+		site.Settings = s
+		return site, nil
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c, _, root := newTestController(t, false, nil, chapters(2, 1)...)
-			want := filepath.Join(root, tt.want)
+	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolder, s.Language = true, "en" }); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(root, "Test Series")
 
-			s := runTwoChapters(t, c, func(s *grabber.Settings) {
-				s.SeriesFolders = true
-				s.GuessLanguage = tt.guess
-			})
+	s := runTwoChapters(t, c, func(*grabber.Settings) {})
 
-			if s.Dir != want {
-				t.Errorf("summary dir %q, want %q", s.Dir, want)
-			}
-			if got := cbzNames(t, want); !slices.Equal(got, twoChapters) {
-				t.Errorf("files in the series folder %q, want %q", got, twoChapters)
-			}
-			if got := cbzNames(t, root); len(got) != 0 {
-				t.Errorf("files in the root: %q", got)
-			}
-			// the option keeps the picked folder, so a rerun doesn't nest
-			if got := c.Settings().OutputDir; got != root {
-				t.Errorf("OutputDir changed to %q", got)
-			}
-			if d := c.Destination(); d != want {
-				t.Errorf("Destination() = %q, want %q", d, want)
-			}
-		})
+	if s.Dir != want {
+		t.Errorf("summary dir %q, want %q", s.Dir, want)
+	}
+	if got := cbzNames(t, want); !slices.Equal(got, twoChapters) {
+		t.Errorf("files in the series folder %q, want %q", got, twoChapters)
+	}
+	if got := cbzNames(t, root); len(got) != 0 {
+		t.Errorf("files in the root: %q", got)
+	}
+	// the option keeps the picked folder, so a rerun doesn't nest
+	if got := c.Settings().OutputDir; got != root {
+		t.Errorf("OutputDir changed to %q", got)
+	}
+	if d := c.Destination(); d != want {
+		t.Errorf("Destination() = %q, want %q", d, want)
 	}
 }
 
 // a rerun reuses the folder, and skip-existing finds the files in it
-func TestSeriesFoldersRerunSkipsExisting(t *testing.T) {
+func TestSeriesFolderRerunSkipsExisting(t *testing.T) {
 	c, _, root := newTestController(t, false, nil, chapters(2, 1)...)
 	want := filepath.Join(root, "Test Series")
 	on := func(s *grabber.Settings) {
-		s.SeriesFolders, s.GuessLanguage, s.SkipExisting = true, true, true
+		s.SeriesFolder, s.SkipExisting = true, true
 	}
 	runTwoChapters(t, c, on)
 
@@ -133,96 +126,27 @@ func TestSeriesFoldersRerunSkipsExisting(t *testing.T) {
 	}
 }
 
-// a known language tags the folder: here the language filter, set before the
-// load, on a site that offers languages
-func TestGuessLanguageTagsFromTheFilter(t *testing.T) {
-	c, base, root := newTestController(t, false, nil, chapters(2, 1)...)
-	site := &languageSite{fakeSite: base, options: grabber.FilterOptions{Values: []string{"en", "es"}, All: true}}
-	c.identify = func(_ string, s *grabber.Settings) (grabber.Site, []error) {
-		site.Settings = s
-		return site, nil
-	}
-	if err := c.Configure(func(s *grabber.Settings) {
-		s.SeriesFolders, s.GuessLanguage, s.Language = true, true, "en"
-	}); err != nil {
-		t.Fatal(err)
-	}
-	want := filepath.Join(root, "Test Series [en]")
-
-	s := runTwoChapters(t, c, func(*grabber.Settings) {})
-
-	if s.Dir != want {
-		t.Errorf("summary dir %q, want %q", s.Dir, want)
-	}
-	if got := cbzNames(t, want); !slices.Equal(got, twoChapters) {
-		t.Errorf("files %q, want %q", got, twoChapters)
-	}
-}
-
-// a site with no language choice ignores the filter, so the filter tells
-// nothing: the saved "en" no longer tags a Russian series [en]
-func TestGuessLanguageIgnoresTheFilterOfASiteWithoutLanguages(t *testing.T) {
+// the one "Title [xx]" folder an earlier fork build tagged is reused, and its
+// files are found there
+func TestSeriesFolderReusesTheTaggedFolder(t *testing.T) {
 	c, _, root := newTestController(t, false, nil, chapters(2, 1)...)
-	if err := c.Configure(func(s *grabber.Settings) {
-		s.SeriesFolders, s.GuessLanguage, s.Language = true, true, "en"
-	}); err != nil {
+	tagged := filepath.Join(root, "Test Series [ru]")
+	on := func(s *grabber.Settings) { s.SeriesFolder, s.SkipExisting = true, true }
+	runTwoChapters(t, c, on)
+	if err := os.Rename(filepath.Join(root, "Test Series"), tagged); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(root, "Test Series")
 
-	s := runTwoChapters(t, c, func(*grabber.Settings) {})
+	s := runTwoChapters(t, c, on)
 
-	if s.Dir != want {
-		t.Errorf("summary dir %q, want %q", s.Dir, want)
+	if s.Dir != tagged || s.Existing != 2 || s.Saved != 0 {
+		t.Errorf("rerun: dir %q existing %d saved %d; want %q, 2, 0", s.Dir, s.Existing, s.Saved, tagged)
 	}
-}
-
-// declaringSite is a site whose series page declares its language
-type declaringSite struct {
-	*fakeSite
-	lang string
-}
-
-func (d *declaringSite) PageLanguage() string { return d.lang }
-
-// the language the site's page declares tags the folder when the title is
-// written in its script, ahead of the saved filter the site ignores
-func TestGuessLanguageTagsFromTheDeclaredLanguage(t *testing.T) {
-	c, base, root := newTestController(t, false, nil, chapters(2, 1)...)
-	base.title = "Мир Лидейл"
-	site := &declaringSite{fakeSite: base, lang: "ru"}
-	c.identify = func(_ string, s *grabber.Settings) (grabber.Site, []error) {
-		site.Settings = s
-		return site, nil
+	if _, err := os.Stat(filepath.Join(root, "Test Series")); !os.IsNotExist(err) {
+		t.Errorf("an untagged folder was made next to the tagged one: %v", err)
 	}
-	if err := c.Configure(func(s *grabber.Settings) {
-		s.SeriesFolders, s.GuessLanguage, s.Language = true, true, "en"
-	}); err != nil {
-		t.Fatal(err)
-	}
-	want := filepath.Join(root, "Мир Лидейл [ru]")
-
-	s := runTwoChapters(t, c, func(*grabber.Settings) {})
-
-	if s.Dir != want {
-		t.Errorf("summary dir %q, want %q", s.Dir, want)
-	}
-}
-
-// Guess Language alone does nothing, and keeps its value for later
-func TestGuessLanguageNeedsSeriesFolders(t *testing.T) {
-	c, _, root := newTestController(t, false, nil, chapters(1, 1)...)
-	if err := c.Configure(func(s *grabber.Settings) { s.GuessLanguage = true }); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Load("https://example.com/manga/test"); err != nil {
-		t.Fatal(err)
-	}
-	if d := c.Destination(); d != root {
-		t.Errorf("Destination() = %q, want the root %q", d, root)
-	}
-	if !optionsOf(c.Settings()).GuessLanguage {
-		t.Error("GuessLanguage lost its saved value")
+	if d := c.Destination(); d != tagged {
+		t.Errorf("Destination() = %q, want %q", d, tagged)
 	}
 }
 
@@ -236,7 +160,7 @@ func TestSeriesFolderThatCantBeMadeRefusesStart(t *testing.T) {
 	if err := c.Load("https://example.com/manga/test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolders = true }); err != nil {
+	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolder = true }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.SelectRange("1"); err != nil {
@@ -283,7 +207,8 @@ func TestOpenFolderDir(t *testing.T) {
 	}
 }
 
-// both switches are off when gui.json predates them, and saved when set
+// Series folder is off when gui.json predates it, is saved when set, and
+// the fork's old seriesFolders key carries over (guessLanguage is dropped)
 func TestSeriesFolderOptionsPersist(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "gui.json")
 	if err := os.WriteFile(path, []byte(`{"outputDir": "/m", "format": "cbz"}`), 0o600); err != nil {
@@ -293,12 +218,12 @@ func TestSeriesFolderOptionsPersist(t *testing.T) {
 	if err := loadOptions(path, s); err != nil {
 		t.Fatal(err)
 	}
-	if s.SeriesFolders || s.GuessLanguage {
-		t.Fatalf("old file loaded as SeriesFolders %v, GuessLanguage %v; want both off", s.SeriesFolders, s.GuessLanguage)
+	if s.SeriesFolder {
+		t.Fatal("old file loaded with SeriesFolder on, want off")
 	}
 
 	o := optionsOf(*s)
-	o.SeriesFolders, o.GuessLanguage = true, true
+	o.SeriesFolder = true
 	if err := saveOptions(path, o, defaultPrefs()); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +231,28 @@ func TestSeriesFolderOptionsPersist(t *testing.T) {
 	if err := loadOptions(path, again); err != nil {
 		t.Fatal(err)
 	}
-	if !again.SeriesFolders || !again.GuessLanguage || again.OutputDir != "/m" {
-		t.Errorf("reloaded SeriesFolders %v, GuessLanguage %v, OutputDir %q", again.SeriesFolders, again.GuessLanguage, again.OutputDir)
+	if !again.SeriesFolder || again.OutputDir != "/m" {
+		t.Errorf("reloaded SeriesFolder %v, OutputDir %q", again.SeriesFolder, again.OutputDir)
+	}
+
+	for _, tt := range []struct {
+		file string
+		want bool
+	}{
+		{`{"outputDir": "/m", "seriesFolders": true, "guessLanguage": true}`, true},
+		{`{"outputDir": "/m", "seriesFolders": false}`, false},
+		// the new key wins over the old one
+		{`{"outputDir": "/m", "seriesFolders": true, "seriesFolder": false}`, false},
+	} {
+		if err := os.WriteFile(path, []byte(tt.file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		old := defaultSettings()
+		if err := loadOptions(path, old); err != nil {
+			t.Fatal(err)
+		}
+		if old.SeriesFolder != tt.want {
+			t.Errorf("%s loaded as SeriesFolder %v, want %v", tt.file, old.SeriesFolder, tt.want)
+		}
 	}
 }

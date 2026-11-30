@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 
 	"github.com/elboletaire/manga-downloader/core"
@@ -129,8 +130,8 @@ type HistoryDTO struct {
 	Todo  int    `json:"todo"`
 }
 
-// History returns the series of history.txt, newest first
-func (a *App) History() []HistoryDTO {
+// SessionHistory returns the series of history.txt, newest first
+func (a *App) SessionHistory() []HistoryDTO {
 	out := []HistoryDTO{}
 	for _, e := range a.ctrl.History() {
 		d := HistoryDTO{Title: e.Title, URL: e.URL, Site: historySite(e.URL), Adult: e.Adult, Todo: e.Todo()}
@@ -143,9 +144,17 @@ func (a *App) History() []HistoryDTO {
 	return out
 }
 
-// ClearHistory empties history.txt
+// ClearHistory empties history.txt, and the URL box's history.json with it
+// (elboletaire's history has no Clear of its own)
 func (a *App) ClearHistory() {
 	a.ctrl.ClearHistory()
+	a.historyMu.Lock()
+	defer a.historyMu.Unlock()
+	if path := historyPath(a.prefsPath); path != "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			a.ctrl.addMsg(LogWarn, msg("log.historyNotSaved", map[string]any{"reason": err.Error()}))
+		}
+	}
 }
 
 // Resume loads the series of restored group id with its to-do chapters

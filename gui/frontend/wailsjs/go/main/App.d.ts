@@ -25,7 +25,7 @@ export function DismissBrowserAlert():Promise<void>;
 
 export function DownloadMissing():Promise<void>;
 
-export function History():Promise<Array<main.HistoryDTO>>;
+export function History():Promise<Array<main.HistoryEntry>>;
 
 export function Load(arg1:string):Promise<void>;
 
@@ -46,6 +46,8 @@ export function Resume(arg1:number):Promise<void>;
 export function SelectRange(arg1:string):Promise<number>;
 
 export function Selection():Promise<Array<number>>;
+
+export function SessionHistory():Promise<Array<main.HistoryDTO>>;
 
 export function SetAll(arg1:boolean):Promise<void>;
 

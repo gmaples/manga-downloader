@@ -40,9 +40,8 @@ interface Props {
   /** Opens the history pop-up of past series */
   onOpenHistory?: () => void;
   historyOpen?: boolean;
-  /** Reads the past series for the URL box's drop-down; without it the box has none */
+  /** Reads the series loaded before for the URL box's drop-down; without it the box has none */
   loadHistory?: () => Promise<HistoryItem[]>;
-  onClearHistory?: () => Promise<void>;
   /** The gear button, so the dialog can hand focus back to it when it closes */
   settingsRef?: Ref<HTMLButtonElement>;
   /** The simple view: the logo over the URL box and the settings button, no filters */
@@ -64,7 +63,6 @@ export function SourceBar({
   onOpenHistory,
   historyOpen = false,
   loadHistory,
-  onClearHistory,
   settingsRef,
   simple = false,
 }: Props) {
@@ -98,15 +96,11 @@ export function SourceBar({
   };
   const input = useRef<HTMLInputElement>(null);
   // a past series picked from the drop-down loads at once, as a paste does
-  const history = useUrlHistory(
-    loadHistory ?? (async () => []),
-    onClearHistory ?? (async () => undefined),
-    (picked) => {
-      clearTimeout(timer.current);
-      setTyped(picked);
-      onLoad(picked);
-    },
-  );
+  const history = useUrlHistory(loadHistory ?? (async () => []), (picked) => {
+    clearTimeout(timer.current);
+    setTyped(picked);
+    onLoad(picked);
+  });
   // the pasted text goes through changeUrl like typed text, marked as pasted; the
   // field keeps the focus whether or not there was anything to paste
   const paste = () => {

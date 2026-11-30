@@ -37,12 +37,14 @@ func checkForce() error {
 	return nil
 }
 
-// runDeleteSeries deletes the series' files from the output folder and
-// returns the exit code: 0 when everything went, 1 otherwise
+// runDeleteSeries deletes the series' files from the output folder root, or
+// with --series-folder its folder in root whole, and returns the exit code:
+// 0 when everything went, 1 otherwise
 func runDeleteSeries(out io.Writer, series *core.Series, root string, force bool) int {
-	plan, err := series.DeletePlan(root, false)
+	dir := series.Dir()
+	plan, err := series.DeletePlan(dir, dir != root)
 	if errors.Is(err, core.ErrNothingToDelete) {
-		fmt.Fprintf(out, "- no file of %s in %s, nothing to delete\n", series.Title, root)
+		fmt.Fprintf(out, "- no file of %s in %s, nothing to delete\n", series.Title, dir)
 		return 0
 	}
 	if err != nil {
@@ -80,7 +82,7 @@ func runDeleteSeries(out io.Writer, series *core.Series, root string, force bool
 		fmt.Fprintf(out, "- moved %s (%s) of %s to %s, %d couldn't be moved\n", files(len(r.Moved)), Bytes(r.Bytes), series.Title, where, len(failed))
 		return 1
 	}
-	fmt.Fprintf(out, "Deleted series %s from %s (%s, %s, moved to %s)\n", series.Title, root, files(len(r.Moved)), Bytes(r.Bytes), where)
+	fmt.Fprintf(out, "Deleted series %s from %s (%s, %s, moved to %s)\n", series.Title, dir, files(len(r.Moved)), Bytes(r.Bytes), where)
 	return 0
 }
 

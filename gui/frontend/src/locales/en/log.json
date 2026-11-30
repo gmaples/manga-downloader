@@ -22,6 +22,7 @@
   "queued_other": "Added {{count}} chapters of {{title}} to its download",
   "downloadingUpdate": "Downloading the update {{version}}…",
   "saveFailed": "could not save the options: {{reason}}",
+  "historyNotSaved": "could not save the history: {{reason}}",
   "siteCheck": "site check: {{reason}}",
   "languageFallbackAll": "language \"{{value}}\" isn't in this series, loading all of them instead",
   "languageFallbackNone": "language \"{{value}}\" isn't in this series, loading no filter instead",

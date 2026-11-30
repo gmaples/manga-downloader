@@ -8,13 +8,9 @@
     "notSet": "Sense definir",
     "browse": "Examina…"
   },
-  "seriesFolders": {
+  "seriesFolder": {
     "label": "Carpetes per sèrie",
     "hint": "Desa cada sèrie a la seva pròpia carpeta, amb el nom de la sèrie, dins de la carpeta de dalt. Si tornes a descarregar, es fa servir la mateixa carpeta."
-  },
-  "guessLanguage": {
-    "label": "Endevina l'idioma",
-    "hint": "Afegeix l'idioma al nom de la carpeta de la sèrie, com [en] o [ru], només quan se sap: l'idioma dels capítols, el filtre d'idioma (si el lloc ofereix idiomes), l'únic idioma del lloc, l'idioma que declara la pàgina del lloc (si el títol és escrit en el seu alfabet) o lletres pròpies d'un sol idioma (ucraïneses Ї Є Ґ, russes Ы Э Ъ, kana, hangul). Diversos idiomes són [mul]; si no, no s'hi afegeix res. Cal Carpetes per sèrie."
   },
   "skipExisting": {
     "label": "Omet els fitxers existents",

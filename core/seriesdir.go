@@ -3,6 +3,7 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -28,6 +29,48 @@ func SeriesDir(root, title, lang string) string {
 	name := packer.SanitizeDirname(title, packer.MaxNameBytes-len(suffix)) + suffix
 
 	return filepath.Join(root, name)
+}
+
+// SeriesFolderDir is the folder of a series inside root when saving into series
+// folders: SeriesDir with no tag, unless that folder doesn't exist and root
+// holds exactly one tagged folder of the series ("Title [ru]", as the fork's
+// language tag named them), which is then reused. It never guesses a tag.
+func SeriesFolderDir(root, title string) string {
+	plain := SeriesDir(root, title, "")
+	if info, err := os.Stat(plain); err == nil && info.IsDir() {
+		return plain
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return plain
+	}
+	found := ""
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		open := strings.LastIndex(name, " [")
+		if open < 0 || !strings.HasSuffix(name, "]") {
+			continue
+		}
+		tag := name[open+2 : len(name)-1]
+		if _, ok := languageTag(tag); !ok && tag != LanguageMultiple {
+			continue
+		}
+		if filepath.Join(root, name) != SeriesDir(root, title, tag) {
+			continue
+		}
+		if found != "" {
+			return plain
+		}
+		found = filepath.Join(root, name)
+	}
+	if found == "" {
+		return plain
+	}
+
+	return found
 }
 
 // languaged is a listed chapter that says its language (grabber.Chapter)
@@ -214,6 +257,8 @@ func (s *Series) WithOutputDir(dir string) *Series {
 		c.limitsDir = settings.OutputDir
 	}
 	settings.OutputDir = dir
+	// dir is already the series' folder, so Dir doesn't add another
+	settings.SeriesFolder = false
 	c.settings = &settings
 
 	return &c

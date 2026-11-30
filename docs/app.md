@@ -15,7 +15,10 @@ button, *Load* and *Settings*. (To open on the full window instead, turn off
 1. **Paste the series' URL** into the box (or use its *Paste* button). The
    series loads on its own once you paste or stop typing; *Load* or Enter
    loads it at once. The window then turns into the full app, with the URL box
-   at the top and the chapter list below it. On mangafire.to, a volume link
+   at the top and the chapter list below it. The arrow at the end of the box
+   (or the down arrow key) lists the series you loaded before, with the date
+   of each, newest first; typing filters the list, and picking one loads it.
+   The app keeps the last 100 in `history.json`, next to `gui.json`. On mangafire.to, a volume link
    opens the list on that volume, already selected:
 
    <picture>
@@ -67,17 +70,13 @@ button, *Load* and *Settings*. (To open on the full window instead, turn off
 
 4. **Set the options** in the *Options* tab: the folder the files go to (the
    app creates it if it's missing),
-   *Series folders* (each series saved in its own folder, named after the
-   series, inside that folder; reruns reuse it), *Guess language* (adds the
-   run's language to that folder's name, as `One Piece [en]`, only when it's
-   known: the chapters' own language, the language filter (when the site
-   offers languages), the site's only language, the language the site's page
-   declares (when the title is written in its script), or letters used by one
-   language alone (Ukrainian Ї Є Ґ, Russian Ы Э Ъ, kana, Hangul); mixed languages are
-   `[mul]`, and otherwise no tag is added; it needs *Series folders*), *Skip existing files* (chapters already in the folder aren't
-   downloaded again), *Age check* with *I am over* 16 or 18 (titles a site
-   rates above that age aren't loaded; off, every title loads; for now
-   zenko.online and senkuro.com publish a rating), the format (CBZ, CBR, Folder, EPUB or PDF; EPUB and PDF add a *Reading
+   *Series folders* (each series goes in a folder named after it inside that
+   folder, the same one each time; a series already in one `Title [xx]`
+   folder from an earlier fork build keeps using it), *Skip existing files*
+   (chapters already in the folder aren't downloaded again), *Age check* with
+   *I am over* 16 or 18 (titles a site rates above that age aren't loaded;
+   off, every title loads; for now zenko.online and senkuro.com publish a
+   rating), the format (CBZ, CBR, Folder, EPUB or PDF; EPUB and PDF add a *Reading
    direction*) and *Pack as*: *Chapters* (a file each), *Merged* (a chapter's
    parts in one file), *Volumes* (a file per volume) or *One file* (everything
    together). Under *Pages*, *Convert to JPEG* ticks *AVIF* (on by default,
@@ -92,8 +91,7 @@ button, *Load* and *Settings*. (To open on the full window instead, turn off
    profile between runs (in your cache folder under
    `manga-downloader/browser`), so a check passed once is skipped until it
    expires.
-   *Series folders* and *Guess language* are app-only: the CLI has no flag
-   for them.
+   *Series folders* is the CLI's `--series-folder`.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/06-options-dark.webp">
@@ -259,15 +257,14 @@ so Download carries on with it; nothing downloads by itself. *Load to resume*
 does the same for another series. Clear (the × in the URL box) takes them off
 the tab, and the next launch won't show them.
 
-The same list drops down from the URL box: click the arrow at its right end,
-or press ↓ in the box. Typing then narrows it by title or address, ↑ and ↓
-move through it, Enter (or a click) puts that series in the box and loads it,
-and Esc closes it. A new link can still be typed or pasted as before.
+The URL box's drop-down (step 1) reads `history.json` instead, the series
+loaded with their dates. A title `history.txt` rates 18+ shows masked there
+too.
 
 The clock icon beside the gear opens the list of past series. A series opens
 its page in your browser, and its site the site's home page; *Load* beside it
 puts the series in the URL box and loads it, as the drop-down does. Clear there
-empties the list.
+empties the list, and the drop-down's `history.json` with it.
 
 A title the site rates 18+ (zenko.online and senkuro.com give a rating) shows as
 *[Adult Title]* until you click it, which shows it until the app closes. The

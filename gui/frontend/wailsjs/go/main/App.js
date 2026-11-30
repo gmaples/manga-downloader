@@ -94,6 +94,10 @@ export function Selection() {
   return window['go']['main']['App']['Selection']();
 }
 
+export function SessionHistory() {
+  return window['go']['main']['App']['SessionHistory']();
+}
+
 export function SetAll(arg1) {
   return window['go']['main']['App']['SetAll'](arg1);
 }

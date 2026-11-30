@@ -28,6 +28,7 @@
   "queued_other": "До завантаження серії {{title}} додано {{count}} розділу",
   "downloadingUpdate": "Завантаження оновлення {{version}}…",
   "saveFailed": "не вдалося зберегти параметри: {{reason}}",
+  "historyNotSaved": "не вдалося зберегти історію: {{reason}}",
   "siteCheck": "перевірка сайту: {{reason}}",
   "languageFallbackAll": "мови «{{value}}» у цій серії немає, тому відкриваються всі мови",
   "languageFallbackNone": "мови «{{value}}» у цій серії немає, тому серія відкривається без фільтра",

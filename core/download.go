@@ -327,10 +327,10 @@ func (s *Series) Download(ctx context.Context, chapters grabber.Filterables, ski
 	}
 	// settings are read once, here, rather than from the goroutines below
 	bundle := s.settings.Bundle
-	outDir := s.settings.OutputDir
+	outDir := s.Dir()
 	skipExisting := s.settings.SkipExisting
 	format := s.Site.GetFormat()
-	lim, release := s.limiter(outDir)
+	lim, release := s.limiter(s.settings.OutputDir)
 	defer release()
 
 	// the volume each chapter goes into, nil when packed on its own
@@ -772,4 +772,16 @@ func (s *Series) fetchChapter(ctx context.Context, lim downloader.Limiter, chap 
 		}
 		return chapter, err
 	}
+}
+
+// Dir is the folder the series' files are saved into: the output directory,
+// or with SeriesFolder the series' own folder inside it, named after its title
+// (packer.SanitizeDirname), or the one existing tagged folder of the series
+// (see SeriesFolderDir)
+func (s *Series) Dir() string {
+	if !s.settings.SeriesFolder {
+		return s.settings.OutputDir
+	}
+
+	return SeriesFolderDir(s.settings.OutputDir, s.Title)
 }

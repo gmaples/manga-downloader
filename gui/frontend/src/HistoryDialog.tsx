@@ -11,11 +11,11 @@ import { XIcon } from './icons';
 import { linkClick } from './links';
 import { MaskedTitle, useShown } from './Masked';
 import { hostOf } from './run';
-import type { HistoryItem } from './types';
+import type { SessionItem } from './types';
 
 interface Props {
   /** Reads the history; called when the dialog opens */
-  load: () => Promise<HistoryItem[]>;
+  load: () => Promise<SessionItem[]>;
   onClear: () => Promise<void>;
   onClose: () => void;
   onOpenURL: (url: string) => void;
@@ -26,7 +26,7 @@ interface Props {
 export function HistoryDialog({ load, onClear, onClose, onOpenURL, onLoadURL }: Props) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [items, setItems] = useState<HistoryItem[] | null>(null);
+  const [items, setItems] = useState<SessionItem[] | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -116,7 +116,7 @@ export function HistoryRow({
   onOpenURL,
   onLoadURL,
 }: {
-  item: HistoryItem;
+  item: SessionItem;
   onOpenURL: (url: string) => void;
   onLoadURL?: (url: string) => void;
 }) {

@@ -124,7 +124,7 @@ func TestDeleteSeriesWithoutRecycleBin(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	c, _, _ := newTestController(t, false, nil, chapters(2, 1)...)
-	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolders = true }); err != nil {
+	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolder = true }); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Load(testURL); err != nil {

@@ -6,8 +6,6 @@
   "hint": "Haz clic en una serie para abrir su página en el navegador, o en su sitio para abrir el sitio. Cargar la pone en la barra de URL y carga sus capítulos. Se guardan las 100 últimas.",
   "clear": "Borrar",
   "counts": "{{done}} guardados, {{todo}} pendientes",
-  "dropdown": "Series anteriores",
-  "noMatch": "Ninguna serie anterior coincide.",
   "load": "Cargar",
   "loadLabel": "Poner esta serie en la barra de URL y cargar sus capítulos"
 }

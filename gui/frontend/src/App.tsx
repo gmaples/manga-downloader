@@ -24,6 +24,7 @@ import { CHAPTERS_MIN, forwardWheel, LOG_MIN, LOG_ROOM, SIDE_MIN, Splitter } fro
 import { DeleteSeriesDialog } from './DeleteSeriesDialog';
 import { PermanentDialog } from './PermanentDialog';
 import { HistoryDialog } from './HistoryDialog';
+import { maskHistory } from './Masked';
 import { SettingsDialog } from './SettingsDialog';
 import { SourceBar } from './SourceBar';
 import { isMac, shouldToggleSettings } from './settingsShortcut';
@@ -240,8 +241,7 @@ export function App({ api, initial }: { api: Api; initial?: State }) {
         onOpenSettings={() => setSettingsOpen(true)}
         settingsOpen={settingsOpen}
         onOpenHistory={() => setHistoryOpen(true)}
-        loadHistory={() => api.history()}
-        onClearHistory={() => api.clearHistory()}
+        loadHistory={() => maskHistory(api.history(), api.sessionHistory())}
         historyOpen={historyOpen}
         settingsRef={gear}
         simple={view === 'simple'}
@@ -389,7 +389,7 @@ export function App({ api, initial }: { api: Api; initial?: State }) {
       )}
       {historyOpen && (
         <HistoryDialog
-          load={() => api.history()}
+          load={() => api.sessionHistory()}
           onClear={() => api.clearHistory()}
           onClose={() => setHistoryOpen(false)}
           onOpenURL={(url) => api.openURL(url)}

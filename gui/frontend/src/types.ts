@@ -26,14 +26,12 @@ export interface Options {
   /** Re-encodes PNG pages to JPEG when that's smaller */
   compress: boolean;
   skipPages: string;
+  /** Saves each series in a folder named after it inside outputDir */
+  seriesFolder: boolean;
   /** Leaves out the chapters, volumes and bundles whose file is already in the folder */
   skipExisting: boolean;
   filenameTemplate: string;
   browserVisible: boolean;
-  /** Saves into a folder named after the series, inside outputDir. App-only: the CLI has no flag */
-  seriesFolders: boolean;
-  /** Adds the run's language tag to that folder's name ("Title [en]"); only read with seriesFolders */
-  guessLanguage: boolean;
   /** Refuses titles a site rates above age; off, every title loads */
   ageCheck: boolean;
   /** The user's age for ageCheck: 16 or 18, kept while the check is off */
@@ -209,7 +207,7 @@ export interface Cleanup {
 }
 
 /** One series of the history pop-up, newest first */
-export interface HistoryItem {
+export interface SessionItem {
   title: string;
   url: string;
   /** The site's home page; "" when the URL has none */
@@ -365,4 +363,14 @@ export interface LogLine {
   text: string;
   /** The line as a translatable message, when the Go side sent one (see say() in i18n) */
   msg?: Message;
+}
+
+/** A series of the URL box's history (history.json), newest first */
+export interface HistoryItem {
+  title: string;
+  url: string;
+  /** When it was loaded last, as an RFC 3339 time */
+  date: string;
+  /** Fork: the site rates it 18+ (history.txt says so), masked until clicked; see maskHistory */
+  adult?: boolean;
 }

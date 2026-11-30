@@ -29,13 +29,10 @@ type OptionsDTO struct {
 	JPEGQuality      int    `json:"jpegQuality"`
 	Compress         bool   `json:"compress"`
 	SkipPages        string `json:"skipPages"`
+	SeriesFolder     bool   `json:"seriesFolder"`
 	SkipExisting     bool   `json:"skipExisting"`
 	FilenameTemplate string `json:"filenameTemplate"`
 	BrowserVisible   bool   `json:"browserVisible"`
-	// SeriesFolders and GuessLanguage are app-only (no CLI flag): a folder per
-	// series inside OutputDir, and the run's language tag on its name
-	SeriesFolders bool `json:"seriesFolders"`
-	GuessLanguage bool `json:"guessLanguage"`
 	// AgeCheck refuses titles a site rates above Age (16 or 18), which is
 	// kept while the check is off
 	AgeCheck bool `json:"ageCheck"`
@@ -178,11 +175,10 @@ func optionsOf(s grabber.Settings) OptionsDTO {
 		JPEGQuality:      s.JPEGQuality,
 		Compress:         s.Compress,
 		SkipPages:        s.SkipPages,
+		SeriesFolder:     s.SeriesFolder,
 		SkipExisting:     s.SkipExisting,
 		FilenameTemplate: s.FilenameTemplate,
 		BrowserVisible:   s.BrowserVisible,
-		SeriesFolders:    s.SeriesFolders,
-		GuessLanguage:    s.GuessLanguage,
 		AgeCheck:         s.AgeCheck,
 		Age:              grabber.NormalizeAge(s.Age),
 	}
@@ -201,15 +197,14 @@ func applyOptions(s *grabber.Settings, o OptionsDTO) {
 	s.JPEGQuality = o.JPEGQuality
 	s.Compress = o.Compress
 	s.SkipPages = o.SkipPages
+	s.SeriesFolder = o.SeriesFolder
 	s.SkipExisting = o.SkipExisting
 	// the app dedupes whenever Skip existing is on (the CLI has --dedupe)
 	s.Dedupe = o.SkipExisting
 	s.FilenameTemplate = o.FilenameTemplate
 	s.BrowserVisible = o.BrowserVisible
-	s.SeriesFolders = o.SeriesFolders
 	s.AgeCheck = o.AgeCheck
 	s.Age = grabber.NormalizeAge(o.Age)
-	s.GuessLanguage = o.GuessLanguage
 }
 
 // guiConfigPath is where the options are saved, next to the Manga Plus secret
@@ -240,8 +235,10 @@ func loadOptions(path string, s *grabber.Settings) error {
 	}
 	// files from before "Pack as" saved the bundle switch on its own
 	var legacy struct {
-		Bundle *bool   `json:"bundle"`
-		PackAs *string `json:"packAs"`
+		Bundle        *bool   `json:"bundle"`
+		PackAs        *string `json:"packAs"`
+		SeriesFolders *bool   `json:"seriesFolders"`
+		SeriesFolder  *bool   `json:"seriesFolder"`
 	}
 	_ = json.Unmarshal(data, &legacy)
 	if legacy.PackAs == nil && legacy.Bundle != nil {
@@ -249,6 +246,11 @@ func loadOptions(path string, s *grabber.Settings) error {
 		if *legacy.Bundle {
 			o.PackAs = PackBundle
 		}
+	}
+	// the fork's files from before --series-folder saved the switch as
+	// seriesFolders (the old guessLanguage key is dropped: one-offs never guess)
+	if legacy.SeriesFolder == nil && legacy.SeriesFolders != nil {
+		o.SeriesFolder = *legacy.SeriesFolders
 	}
 	switch o.PackAs {
 	case PackChapters, PackParts, PackVolumes, PackBundle:

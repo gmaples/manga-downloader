@@ -88,19 +88,11 @@ export function OptionsPanel({ state, onOptions, onChooseFolder, onError }: Prop
         </div>
 
         <Switch
-          label={t('options.seriesFolders.label')}
-          description={t('options.seriesFolders.hint')}
-          checked={o.seriesFolders}
+          label={t('options.seriesFolder.label')}
+          description={t('options.seriesFolder.hint')}
+          checked={o.seriesFolder}
           disabled={locked}
-          onChange={(seriesFolders) => set({ seriesFolders })}
-        />
-
-        <Switch
-          label={t('options.guessLanguage.label')}
-          description={t('options.guessLanguage.hint')}
-          checked={o.guessLanguage}
-          disabled={locked || !o.seriesFolders}
-          onChange={(guessLanguage) => set({ guessLanguage })}
+          onChange={(seriesFolder) => set({ seriesFolder })}
         />
 
         <Switch
