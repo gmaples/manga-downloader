@@ -68,13 +68,15 @@ func (s *Series) UpdateLibrary(ctx context.Context, skip []ranges.Range, write f
 // on and no folder language given, the folder language is guessed once
 // (GuessFolderLanguage) and passed to write, which writes it into the entry;
 // a failed write is reported in WriteErr and the series goes on with the
-// guess. The series returned has its own copy of the settings, so the
+// guess. A series with no chapter to download (every one locked) guesses
+// nothing and writes nothing, as there's nothing to tell its language by
+// yet: the guess waits for an update that has chapters. The series returned has its own copy of the settings, so the
 // settings s was opened with keep what the file says.
 func (s *Series) PrepareLibrary(write func(lang string) error) (*Series, grabber.Filterables, LibraryUpdate) {
 	var u LibraryUpdate
 	chapters, locked := SplitLocked(s.Chapters)
 	u.Locked = len(locked)
-	if s.settings.SeriesFolder && s.settings.FolderLanguage == "" {
+	if s.settings.SeriesFolder && s.settings.FolderLanguage == "" && len(chapters) > 0 {
 		u.FolderLanguage, u.Guessed = s.GuessFolderLanguage(chapters), true
 		if write != nil {
 			u.WriteErr = write(u.FolderLanguage)

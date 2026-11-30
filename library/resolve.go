@@ -13,8 +13,9 @@ import (
 
 // Resolve is the settings entry e downloads with (see Settings), checked as
 // the download command checks its flags, and its --skip-pages: every
-// chapter, an age only of the two the sites take, and dedupe skipping the
-// files already there. The library command and the app's Library tab share it.
+// chapter, an age only of the two the sites take, and the files already
+// there always skipped (#502: a library update never downloads a file
+// again), so skip-existing: false is refused. The library command and the app's Library tab share it.
 func (f *File) Resolve(base grabber.Settings, over func(*grabber.Settings), e Entry) (grabber.Settings, []ranges.Range, error) {
 	s, err := f.Settings(base, over, e)
 	if err != nil {
@@ -24,8 +25,8 @@ func (f *File) Resolve(base grabber.Settings, over func(*grabber.Settings), e En
 		return s, nil, fmt.Errorf("invalid age %d, must be %d or %d", s.Age, grabber.AgeTeen, grabber.AgeAdult)
 	}
 	s.AgeCheck = s.Age != 0
-	if s.Dedupe {
-		s.SkipExisting = true
+	if !s.SkipExisting {
+		return s, nil, &Problem{Code: "skipExisting", Key: "skip-existing", text: "skip-existing: false: a library update always skips the files already there; take the key out"}
 	}
 	s.Range = "all"
 	skip, err := core.Validate(&s)

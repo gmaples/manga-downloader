@@ -24,8 +24,8 @@ func TestAddEntry(t *testing.T) {
 	if err != nil || f.Series[3].Options["scanlator"].Text != "Team #1" {
 		t.Fatalf("read back: %+v, %v", f, err)
 	}
-	if err := AddEntry(path, "https://new.example/x", nil); err == nil || !strings.Contains(err.Error(), "already") {
-		t.Errorf("a second entry for the url: %v", err)
+	if err := AddEntry(path, "https://new.example/x", map[string]string{"language": "uk"}); err == nil || !strings.Contains(err.Error(), "already") {
+		t.Errorf("a second entry for the url and language: %v", err)
 	}
 	if err := AddEntry(path, "https://other", map[string]string{"fromat": "cbz"}); err == nil {
 		t.Error("an unknown key was written")
@@ -35,6 +35,55 @@ func TestAddEntry(t *testing.T) {
 	}
 	if got := readText(t, path); got != want {
 		t.Errorf("a refused add changed the file:\n%s", got)
+	}
+	// the same url in another language is another series
+	if err := AddEntry(path, "https://new.example/x", map[string]string{"language": "es"}); err != nil {
+		t.Errorf("the url in another language: %v", err)
+	}
+}
+
+// a bad entry doesn't stop the edits of the others, and can be changed
+// itself: fixing its value takes its problem away
+func TestEditsAroundABadEntry(t *testing.T) {
+	path := writeLibrary(t, "series:\n  - url: https://a\n    bundle: maybe\n  - url: https://b\n")
+	if err := SetEntry(path, urlRef(t, path, "https://b"), map[string]string{"format": "pdf"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetEntry(path, urlRef(t, path, "https://a"), map[string]string{"bundle": "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readText(t, path), "series:\n  - url: https://a\n    bundle: true\n  - url: https://b\n    format: pdf\n"; got != want {
+		t.Errorf("file = %q, want %q", got, want)
+	}
+}
+
+// an empty folder-language: counts as none written, and is filled in place
+func TestWriteFolderLanguageFillsAnEmptyKey(t *testing.T) {
+	path := writeLibrary(t, "series:\n  - url: https://a\n    folder-language:\n    format: cbz\n")
+	written, err := WriteFolderLanguage(path, urlRef(t, path, "https://a"), "en")
+	if err != nil || !written {
+		t.Fatalf("WriteFolderLanguage = %v, %v", written, err)
+	}
+	if got, want := readText(t, path), "series:\n  - url: https://a\n    folder-language: en\n    format: cbz\n"; got != want {
+		t.Errorf("file = %q, want %q", got, want)
+	}
+}
+
+// one url in two languages: each entry gets its own folder-language
+func TestWriteFolderLanguageByEntry(t *testing.T) {
+	path := writeLibrary(t, "series:\n  - url: https://a\n    language: en\n  - url: https://a\n    language: es\n")
+	f, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, lang := range []string{"en", "es"} {
+		if written, err := WriteFolderLanguage(path, f.RefOf(i), lang); err != nil || !written {
+			t.Fatalf("entry %d: %v, %v", i, written, err)
+		}
+	}
+	want := "series:\n  - url: https://a\n    language: en\n    folder-language: en\n  - url: https://a\n    language: es\n    folder-language: es\n"
+	if got := readText(t, path); got != want {
+		t.Errorf("file = %q, want %q", got, want)
 	}
 }
 
@@ -69,7 +118,7 @@ func TestAddEntryStartsTheList(t *testing.T) {
 // adds a new one, and touches nothing else
 func TestSetEntry(t *testing.T) {
 	path := writeLibrary(t, sample)
-	err := SetEntry(path, "https://mangadex.org/title/one-piece", map[string]string{"language": "es", "format": "epub"})
+	err := SetEntry(path, urlRef(t, path, "https://mangadex.org/title/one-piece"), map[string]string{"language": "es", "format": "epub"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +127,14 @@ func TestSetEntry(t *testing.T) {
 		t.Errorf("file:\n%s\nwant:\n%s", got, want)
 	}
 
-	if err := SetEntry(path, "https://zenko.online/titles/1225", map[string]string{}); err != nil {
+	// a key left out stays; a key set to "" is taken out
+	if err := SetEntry(path, urlRef(t, path, "https://zenko.online/titles/1225"), map[string]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readText(t, path); got != want {
+		t.Errorf("an empty change changed the file:\n%s", got)
+	}
+	if err := SetEntry(path, urlRef(t, path, "https://zenko.online/titles/1225"), map[string]string{"folder-language": ""}); err != nil {
 		t.Fatal(err)
 	}
 	want = strings.Replace(want, "    folder-language: uk\n", "", 1)
@@ -86,7 +142,7 @@ func TestSetEntry(t *testing.T) {
 		t.Errorf("after taking the key out:\n%s\nwant:\n%s", got, want)
 	}
 
-	if err := SetEntry(path, "https://gone.example", nil); err == nil {
+	if err := SetEntry(path, urlRef(t, path, "https://gone.example"), nil); err == nil {
 		t.Error("an url with no entry was changed")
 	}
 }
@@ -95,12 +151,12 @@ func TestSetEntry(t *testing.T) {
 func TestSetEntryRefuses(t *testing.T) {
 	block := "series:\n  - url: https://a\n    filename-template: |\n      {{.Title}}\n"
 	path := writeLibrary(t, block)
-	if err := SetEntry(path, "https://a", map[string]string{"filename-template": "x"}); err == nil || !strings.Contains(err.Error(), "more than one line") {
+	if err := SetEntry(path, urlRef(t, path, "https://a"), map[string]string{"filename-template": "x"}); err == nil || !strings.Contains(err.Error(), "more than one line") {
 		t.Errorf("block value: %v", err)
 	}
 	first := "series:\n  - language: en\n    url: https://a\n"
 	path = writeLibrary(t, first)
-	if err := SetEntry(path, "https://a", nil); err == nil || !strings.Contains(err.Error(), "first line") {
+	if err := SetEntry(path, urlRef(t, path, "https://a"), map[string]string{"language": ""}); err == nil || !strings.Contains(err.Error(), "first line") {
 		t.Errorf("key on the dash line: %v", err)
 	}
 	if got := readText(t, path); got != first {
@@ -111,17 +167,17 @@ func TestSetEntryRefuses(t *testing.T) {
 // a removed entry's lines go; the comments around it stay
 func TestRemoveEntry(t *testing.T) {
 	path := writeLibrary(t, sample)
-	if err := RemoveEntry(path, "https://zenko.online/titles/1225"); err != nil {
+	if err := RemoveEntry(path, urlRef(t, path, "https://zenko.online/titles/1225")); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Replace(sample, "  - url: https://zenko.online/titles/1225\n    folder-language: uk\n", "", 1)
 	if got := readText(t, path); got != want {
 		t.Errorf("file:\n%s\nwant:\n%s", got, want)
 	}
-	if err := RemoveEntry(path, "https://example.com/manga/plain"); err != nil {
+	if err := RemoveEntry(path, urlRef(t, path, "https://example.com/manga/plain")); err != nil {
 		t.Fatal(err)
 	}
-	if err := RemoveEntry(path, "https://mangadex.org/title/one-piece"); err != nil {
+	if err := RemoveEntry(path, urlRef(t, path, "https://mangadex.org/title/one-piece")); err != nil {
 		t.Fatal(err)
 	}
 	f, err := Read(path)
@@ -140,14 +196,14 @@ func TestEditsKeepCRLF(t *testing.T) {
 	if err := AddEntry(path, "https://b", map[string]string{"format": "pdf"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetEntry(path, "https://a", map[string]string{"format": "epub"}); err != nil {
+	if err := SetEntry(path, urlRef(t, path, "https://a"), map[string]string{"format": "epub"}); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.ReplaceAll("series:\n  - url: https://a\n    format: epub\n  - url: https://b\n    format: pdf\n", "\n", "\r\n")
 	if got := readText(t, path); got != want {
 		t.Errorf("file = %q, want %q", got, want)
 	}
-	if err := RemoveEntry(path, "https://a"); err != nil {
+	if err := RemoveEntry(path, urlRef(t, path, "https://a")); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := readText(t, path), "series:\r\n  - url: https://b\r\n    format: pdf\r\n"; got != want {
@@ -156,6 +212,19 @@ func TestEditsKeepCRLF(t *testing.T) {
 	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
 		t.Errorf("temporary file left behind: %v", err)
 	}
+}
+
+// urlRef names the first entry of url in the library at path
+func urlRef(t *testing.T, path, url string) Ref {
+	t.Helper()
+	if f, err := Read(path); err == nil {
+		for i, e := range f.Series {
+			if e.URL == url {
+				return f.RefOf(i)
+			}
+		}
+	}
+	return Ref{At: -1, Key: EntryKey(url, "")}
 }
 
 func TestScalar(t *testing.T) {
@@ -168,9 +237,21 @@ func TestScalar(t *testing.T) {
 		"{{.Title}}":    "'{{.Title}}'",
 		" padded":       "' padded'",
 		"https://a.b/c": "https://a.b/c",
+		// an apostrophe is always quoted, and written twice inside the quotes
+		"Kaguya's Love":    "'Kaguya''s Love'",
+		"'quoted'":         "'''quoted'''",
+		"C:\\Bob's\\Manga": "'C:\\Bob''s\\Manga'",
+		`say "hi"`:         `say "hi"`,
+		"":                 "''",
+		"true":             "true",
+		"tab\there":        "tab\there",
 	} {
 		if got := scalar(in); got != want {
 			t.Errorf("scalar(%q) = %s, want %s", in, got, want)
+		}
+		f, err := Parse([]byte("series:\n  - url: a\n    scanlator: " + scalar(in) + "\n"))
+		if err != nil || f.Series[0].Options["scanlator"].Text != in {
+			t.Errorf("scalar(%q) reads back as %+v, %v", in, f, err)
 		}
 	}
 }

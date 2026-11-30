@@ -55,7 +55,7 @@ series:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := writeLibrary(t, sample)
-			written, err := WriteFolderLanguage(path, tt.url, "ca")
+			written, err := WriteFolderLanguage(path, urlRef(t, path, tt.url), "ca")
 			if err != nil || !written {
 				t.Fatalf("WriteFolderLanguage = %v, %v", written, err)
 			}
@@ -75,7 +75,7 @@ series:
 // a written folder-language is never changed, nor written twice
 func TestWriteFolderLanguageRespectsWhatIsWritten(t *testing.T) {
 	path := writeLibrary(t, sample)
-	written, err := WriteFolderLanguage(path, "https://zenko.online/titles/1225", "ru")
+	written, err := WriteFolderLanguage(path, urlRef(t, path, "https://zenko.online/titles/1225"), "ru")
 	if err != nil || written {
 		t.Fatalf("WriteFolderLanguage = %v, %v; want nothing written", written, err)
 	}
@@ -92,7 +92,7 @@ func TestWriteFolderLanguageReadsTheFileAgain(t *testing.T) {
 	if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := WriteFolderLanguage(path, "https://example.com/manga/plain", "none"); err != nil {
+	if _, err := WriteFolderLanguage(path, urlRef(t, path, "https://example.com/manga/plain"), "none"); err != nil {
 		t.Fatal(err)
 	}
 	f, err := Read(path)
@@ -103,7 +103,7 @@ func TestWriteFolderLanguageReadsTheFileAgain(t *testing.T) {
 		t.Errorf("entries after the write = %+v", f.Series)
 	}
 
-	if _, err := WriteFolderLanguage(path, "https://gone.example", "en"); err == nil {
+	if _, err := WriteFolderLanguage(path, urlRef(t, path, "https://gone.example"), "en"); err == nil {
 		t.Error("an url no entry has any more was written")
 	}
 }
@@ -113,7 +113,7 @@ func TestWriteFolderLanguageReadsTheFileAgain(t *testing.T) {
 func TestWriteFolderLanguageLineEndings(t *testing.T) {
 	crlf := strings.ReplaceAll("series:\n  - url: https://a\n    format: cbz\n  - url: https://b\n", "\n", "\r\n")
 	path := writeLibrary(t, crlf)
-	if _, err := WriteFolderLanguage(path, "https://a", "ja"); err != nil {
+	if _, err := WriteFolderLanguage(path, urlRef(t, path, "https://a"), "ja"); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.ReplaceAll("series:\n  - url: https://a\n    format: cbz\n    folder-language: ja\n  - url: https://b\n", "\n", "\r\n")
@@ -122,7 +122,7 @@ func TestWriteFolderLanguageLineEndings(t *testing.T) {
 	}
 
 	path = writeLibrary(t, "series:\n- url: https://a")
-	if _, err := WriteFolderLanguage(path, "https://a", "ko"); err != nil {
+	if _, err := WriteFolderLanguage(path, urlRef(t, path, "https://a"), "ko"); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := readText(t, path), "series:\n- url: https://a\n  folder-language: ko\n"; got != want {
@@ -134,7 +134,7 @@ func TestWriteFolderLanguageLineEndings(t *testing.T) {
 func TestWriteFolderLanguageRefusesWhatItCantWriteSafely(t *testing.T) {
 	flow := "series:\n  - {url: https://a, format: cbz}\n"
 	path := writeLibrary(t, flow)
-	if _, err := WriteFolderLanguage(path, "https://a", "en"); err == nil || !strings.Contains(err.Error(), "one line") {
+	if _, err := WriteFolderLanguage(path, urlRef(t, path, "https://a"), "en"); err == nil || !strings.Contains(err.Error(), "one line") {
 		t.Errorf("flow entry: %v, want the one-line error", err)
 	}
 	if got := readText(t, path); got != flow {
@@ -145,15 +145,15 @@ func TestWriteFolderLanguageRefusesWhatItCantWriteSafely(t *testing.T) {
 	// back catches
 	dash := "series:\n  - url: https://a\n  -\n    url: https://b\n"
 	path = writeLibrary(t, dash)
-	if _, err := WriteFolderLanguage(path, "https://a", "en"); err == nil || !strings.Contains(err.Error(), "change more than that") {
+	if _, err := WriteFolderLanguage(path, urlRef(t, path, "https://a"), "en"); err == nil || !strings.Contains(err.Error(), "change more than that") {
 		t.Errorf("lone dash: %v, want the read-back error", err)
 	}
 	if got := readText(t, path); got != dash {
 		t.Errorf("lone-dash file changed: %q", got)
 	}
 
-	path = writeLibrary(t, "series:\n  - url: a\n    fromat: x\n")
-	if _, err := WriteFolderLanguage(path, "a", "en"); err == nil {
+	path = writeLibrary(t, "series:\n  - url: a\n    format: [x\n")
+	if _, err := WriteFolderLanguage(path, urlRef(t, path, "a"), "en"); err == nil {
 		t.Error("a file that doesn't read was written")
 	}
 }

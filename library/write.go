@@ -23,28 +23,21 @@ import (
 // text back before it replaces the old file: it must hold exactly the old
 // one plus the change, or nothing is written.
 
-// WriteFolderLanguage writes folder-language: lang into the entry of url in
+// WriteFolderLanguage writes folder-language: lang into the entry r names in
 // the library at path, the one change a library run makes to the file. The
-// line is added below the entry's last key. An entry that has a
-// folder-language by now keeps it, and nothing is written (false).
-func WriteFolderLanguage(path, url, lang string) (bool, error) {
-	data, before, at, err := readEntry(path, url)
+// line is added below the entry's last key, or an empty folder-language: is
+// filled in place. An entry that has a folder-language by now keeps it, and
+// nothing is written (false).
+func WriteFolderLanguage(path string, r Ref, lang string) (bool, error) {
+	data, before, at, err := readEntry(path, r)
 	if err != nil {
 		return false, err
 	}
 	if before.Series[at].FolderLanguage() != "" {
 		return false, nil
 	}
-	l, err := parseLayout(data)
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", path, err)
-	}
-	if err := l.insertKeys(at, map[string]string{KeyFolderLanguage: lang}); err != nil {
-		return false, fmt.Errorf("%s: %w", path, err)
-	}
-	want := copyFile(before)
-	want.Series[at].Options = withText(before.Series[at].Options, map[string]string{KeyFolderLanguage: lang}, nil)
-	if err := commit(path, l.text(), want, "adding "+KeyFolderLanguage); err != nil {
+	set := map[string]string{KeyFolderLanguage: lang}
+	if err := change(path, data, before, at, set, "adding "+KeyFolderLanguage); err != nil {
 		return false, err
 	}
 
@@ -53,7 +46,8 @@ func WriteFolderLanguage(path, url, lang string) (bool, error) {
 
 // AddEntry adds an entry for url with opts (keys as the file writes them, url
 // left out) at the end of the series list of the library at path, making the
-// file when there's none. An url that already has an entry is an error.
+// file when there's none. An entry with the same url and language as one the
+// file has already is an error.
 func AddEntry(path, url string, opts map[string]string) error {
 	url = strings.TrimSpace(url)
 	if url == "" {
@@ -72,10 +66,8 @@ func AddEntry(path, url string, opts map[string]string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	for _, e := range before.Series {
-		if e.URL == url {
-			return fmt.Errorf("%s is in the library already (line %d)", url, e.Line)
-		}
+	if at := before.Locate(Ref{At: -1, Key: EntryKey(url, opts["language"])}); at >= 0 {
+		return fmt.Errorf("%s is in the library already (line %d)", url, before.Series[at].Line)
 	}
 	l, err := parseLayout(data)
 	if err != nil {
@@ -92,38 +84,44 @@ func AddEntry(path, url string, opts map[string]string) error {
 		}
 	}
 
-	return commit(path, l.text(), want, "adding "+url)
+	return commit(path, l.text(), want, -1, "adding "+url)
 }
 
-// SetEntry makes opts the options of the entry of url in the library at
-// path: a key opts leaves out is taken out, a changed value is written in
-// place (its comment kept), and a new key goes below the entry's last key.
-// A key with an empty value counts as left out.
-func SetEntry(path, url string, opts map[string]string) error {
-	if err := checkOptions(opts); err != nil {
+// SetEntry changes the keys of set in the entry r names in the library at
+// path, and only those, so a key written meanwhile (by an update or by hand)
+// stays: a changed value is written in place (its comment kept), a new key
+// goes below the entry's last key, and a key set to "" is taken out.
+func SetEntry(path string, r Ref, set map[string]string) error {
+	if err := checkOptions(set); err != nil {
 		return err
 	}
-	data, before, at, err := readEntry(path, url)
+	data, before, at, err := readEntry(path, r)
 	if err != nil {
 		return err
 	}
+
+	return change(path, data, before, at, set, "changing "+before.Series[at].URL)
+}
+
+// change writes set into the at-th entry of before, the file read from data
+func change(path string, data []byte, before *File, at int, set map[string]string, what string) error {
 	l, err := parseLayout(data)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	if err := l.setKeys(at, opts); err != nil {
+	if err := l.setKeys(at, set); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	want := copyFile(before)
-	want.Series[at].Options = withText(nil, opts, nil)
+	want.Series[at].Options = withText(before.Series[at].Options, set, nil)
 
-	return commit(path, l.text(), want, "changing "+url)
+	return commit(path, l.text(), want, at, what)
 }
 
-// RemoveEntry takes the entry of url out of the library at path: its lines,
+// RemoveEntry takes the entry r names out of the library at path: its lines,
 // from its dash to its last key. The comments and blank lines around it stay.
-func RemoveEntry(path, url string) error {
-	data, before, at, err := readEntry(path, url)
+func RemoveEntry(path string, r Ref) error {
+	data, before, at, err := readEntry(path, r)
 	if err != nil {
 		return err
 	}
@@ -137,11 +135,15 @@ func RemoveEntry(path, url string) error {
 	want := copyFile(before)
 	want.Series = append(want.Series[:at:at], before.Series[at+1:]...)
 
-	return commit(path, l.text(), want, "removing "+url)
+	return commit(path, l.text(), want, -1, "removing "+before.Series[at].URL)
 }
 
-// readEntry reads the library at path and finds the entry of url
-func readEntry(path, url string) ([]byte, *File, int, error) {
+// ErrEntryGone is returned when the entry a change names isn't in the file
+// any more
+var ErrEntryGone = errors.New("no entry has that url and language any more")
+
+// readEntry reads the library at path and finds the entry r names
+func readEntry(path string, r Ref) ([]byte, *File, int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, 0, err
@@ -150,13 +152,11 @@ func readEntry(path, url string) ([]byte, *File, int, error) {
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("%s: %w", path, err)
 	}
-	for i, e := range f.Series {
-		if e.URL == url {
-			return data, f, i, nil
-		}
+	if at := f.Locate(r); at >= 0 {
+		return data, f, at, nil
 	}
 
-	return nil, nil, 0, fmt.Errorf("%s: no entry has the url %s any more", path, url)
+	return nil, nil, 0, fmt.Errorf("%s: %w", path, ErrEntryGone)
 }
 
 // checkOptions refuses a key the file doesn't take, or a value its key
@@ -213,12 +213,14 @@ func withText(opts Options, set map[string]string, drop []string) Options {
 
 // commit reads out back and, when it holds exactly want, writes it over the
 // file at path through a temporary file, keeping the file's mode
-func commit(path string, out []byte, want *File, what string) error {
+// (changed is the entry the change is about, -1 for none: its problem, if it
+// had one, may be gone now)
+func commit(path string, out []byte, want *File, changed int, what string) error {
 	after, err := Parse(out)
 	if err != nil {
 		return fmt.Errorf("%s: %s would break the file (%v), so it's left as it is", path, what, err)
 	}
-	if !sameFile(want, after) {
+	if !sameFile(want, after, changed) {
 		return fmt.Errorf("%s: %s would change more than that, so it's left as it is", path, what)
 	}
 	mode := os.FileMode(0o644)
@@ -240,8 +242,9 @@ func commit(path string, out []byte, want *File, what string) error {
 }
 
 // sameFile reports whether a and b hold the same defaults and entries, lines
-// left out
-func sameFile(a, b *File) bool {
+// left out, the entries having a problem in both or in neither, but for the
+// changed-th one
+func sameFile(a, b *File, changed int) bool {
 	strip := func(o Options) map[string]string {
 		m := map[string]string{}
 		for k, v := range o {
@@ -249,11 +252,14 @@ func sameFile(a, b *File) bool {
 		}
 		return m
 	}
-	if !reflect.DeepEqual(strip(a.Defaults), strip(b.Defaults)) || len(a.Series) != len(b.Series) {
+	if !reflect.DeepEqual(strip(a.Defaults), strip(b.Defaults)) || (a.DefaultsErr == nil) != (b.DefaultsErr == nil) || len(a.Series) != len(b.Series) {
 		return false
 	}
 	for i := range a.Series {
 		if a.Series[i].URL != b.Series[i].URL || !reflect.DeepEqual(strip(a.Series[i].Options), strip(b.Series[i].Options)) {
+			return false
+		}
+		if i != changed && (a.Series[i].Err == nil) != (b.Series[i].Err == nil) {
 			return false
 		}
 	}
@@ -261,16 +267,24 @@ func sameFile(a, b *File) bool {
 	return true
 }
 
-// scalar is v as a value the file reads back as v: as it is when it's plain,
-// else quoted
+// scalar is v as a value the file reads back as v: as it is when it's plain
+// and has no apostrophe, else in single quotes, where a backslash is just a
+// backslash (J:\Manga) and an apostrophe is written twice ('Kaguya”s'),
+// else in double quotes with escapes, for what single quotes can't hold
 func scalar(v string) string {
-	var doc yaml.Node
-	if v == strings.TrimSpace(v) && yaml.Unmarshal([]byte("k: "+v+"\n"), &doc) == nil &&
-		len(doc.Content) == 1 && len(doc.Content[0].Content) == 2 {
-		n := doc.Content[0].Content[1]
-		if n.Kind == yaml.ScalarNode && n.Value == v && n.Style == 0 && n.LineComment == "" {
-			return v
+	reads := func(text string) bool {
+		var doc yaml.Node
+		if yaml.Unmarshal([]byte("k: "+text+"\n"), &doc) != nil || len(doc.Content) != 1 || len(doc.Content[0].Content) != 2 {
+			return false
 		}
+		n := doc.Content[0].Content[1]
+		return n.Kind == yaml.ScalarNode && n.Value == v && n.LineComment == ""
+	}
+	if v != "" && !strings.Contains(v, "'") && v == strings.TrimSpace(v) && reads(v) {
+		return v
+	}
+	if quoted := "'" + strings.ReplaceAll(v, "'", "''") + "'"; reads(quoted) {
+		return quoted
 	}
 	b, _ := yaml.Marshal(v)
 
@@ -394,7 +408,8 @@ func (l *layout) insertKeys(at int, set map[string]string) error {
 	return nil
 }
 
-// setKeys makes opts the at-th entry's keys (see SetEntry)
+// setKeys changes the keys of opts in the at-th entry, and only those (see
+// SetEntry)
 func (l *layout) setKeys(at int, opts map[string]string) error {
 	m, err := l.entry(at, "it be changed")
 	if err != nil {
@@ -412,8 +427,8 @@ func (l *layout) setKeys(at int, opts map[string]string) error {
 			continue
 		}
 		have[key.Value] = true
-		want := opts[key.Value]
-		if want == val.Value {
+		want, ok := opts[key.Value]
+		if !ok || want == val.Value {
 			continue
 		}
 		if val.Line != key.Line || val.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
@@ -479,6 +494,10 @@ func (l *layout) replaceValue(key, val *yaml.Node, value string) (string, error)
 		if i := strings.LastIndex(body, val.LineComment); i >= start {
 			stop = i
 		}
+	}
+	if body[start-1] == ':' {
+		// an empty value ("folder-language:"): the new one needs its space
+		value = " " + value
 	}
 	rest := body[stop:]
 	raw := strings.TrimRight(body[start:stop], " \t")

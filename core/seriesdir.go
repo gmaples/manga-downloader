@@ -67,14 +67,24 @@ func SeriesFolderFor(root, title, lang string) string {
 }
 
 // GuessFolderLanguage is the folder language of a series that has none
-// written yet, for the library to write once: the tag of the series'
-// folder already in root (see SeriesFolderDir; FolderLanguageNone for an
-// untagged one), so existing folders keep their names, else FolderLanguage's
-// guess from chapters and the series, else FolderLanguageNone
+// written yet, for the library to write once. The language the series tells
+// for sure comes first (FolderLanguage's guess from its chapters, the
+// language filter and the site), so a second series of the same title in
+// another language gets a folder tagged with its own language rather than
+// the first one's. When nothing tells, the series' folder already in root
+// is kept (see SeriesFolderDir; FolderLanguageNone for an untagged one), so
+// existing folders keep their names, else FolderLanguageNone.
 func (s *Series) GuessFolderLanguage(chapters grabber.Filterables) string {
 	root, filter := "", ""
 	if s.settings != nil {
 		root, filter = s.settings.OutputDir, s.settings.Language
+	}
+	declared := ""
+	if p, ok := s.Site.(grabber.PageLanguager); ok {
+		declared = p.PageLanguage()
+	}
+	if tag := FolderLanguage(chapters, filter, s.Languages, s.Title, declared); tag != "" {
+		return tag
 	}
 	dir := SeriesFolderDir(root, s.Title)
 	if info, err := os.Stat(dir); err == nil && info.IsDir() {
@@ -83,13 +93,6 @@ func (s *Series) GuessFolderLanguage(chapters grabber.Filterables) string {
 		}
 		name := filepath.Base(dir)
 		return name[strings.LastIndex(name, " [")+2 : len(name)-1]
-	}
-	declared := ""
-	if p, ok := s.Site.(grabber.PageLanguager); ok {
-		declared = p.PageLanguage()
-	}
-	if tag := FolderLanguage(chapters, filter, s.Languages, s.Title, declared); tag != "" {
-		return tag
 	}
 
 	return FolderLanguageNone
@@ -324,6 +327,17 @@ func (s *Series) WithOutputDir(dir string) *Series {
 	// dir is already the series' folder, so Dir doesn't add another
 	settings.SeriesFolder = false
 	c.settings = &settings
+
+	return &c
+}
+
+// WithLimitsDir returns a copy of the series whose pacing files
+// (site-rate-limits.txt, site-parallel.txt, site-mirrors.txt) are the ones
+// in dir, whatever folder it saves into: for a front end whose downloads
+// save into several roots but share one set of pacing files
+func (s *Series) WithLimitsDir(dir string) *Series {
+	c := *s
+	c.limitsDir = dir
 
 	return &c
 }

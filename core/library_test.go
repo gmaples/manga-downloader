@@ -120,3 +120,42 @@ func TestUpdateLibraryBundle(t *testing.T) {
 		t.Errorf("second update = %+v, %v", u, err)
 	}
 }
+
+// a second series of the same title in another language gets a folder of
+// its own, tagged with its language, instead of the first one's
+func TestUpdateLibrarySecondLanguageGetsItsOwnFolder(t *testing.T) {
+	series, _, root := librarySeries(t, fakeChapter{number: 1, pages: 1})
+	for _, c := range series.Chapters {
+		c.(*grabber.Chapter).Language = "en"
+	}
+	if err := os.Mkdir(filepath.Join(root, "Test Series [es]"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var written []string
+	u, err := series.UpdateLibrary(context.Background(), nil, func(lang string) error {
+		written = append(written, lang)
+		return nil
+	}, &recorder{})
+	want := filepath.Join(root, "Test Series [en]")
+	if err != nil || u.FolderLanguage != "en" || u.Dir != want || u.Saved != 1 || len(written) != 1 || written[0] != "en" {
+		t.Errorf("update = %+v, %v, written %q; want en into %s", u, err, written, want)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(root, "Test Series [es]")); len(entries) != 0 {
+		t.Errorf("the Spanish folder got %d files", len(entries))
+	}
+}
+
+// a series with every chapter locked guesses nothing and writes nothing
+func TestUpdateLibraryAllLockedGuessesNothing(t *testing.T) {
+	series, _, _ := librarySeries(t, fakeChapter{number: 1, pages: 1}, fakeChapter{number: 2, pages: 1})
+	for _, c := range series.Chapters {
+		c.(*grabber.Chapter).Locked = true
+	}
+	u, err := series.UpdateLibrary(context.Background(), nil, func(string) error {
+		t.Error("wrote a folder language with no chapter to tell it by")
+		return nil
+	}, &recorder{})
+	if err != nil || u.Guessed || u.FolderLanguage != "" || u.Locked != 2 || u.Saved != 0 {
+		t.Errorf("update = %+v, %v", u, err)
+	}
+}

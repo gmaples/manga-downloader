@@ -402,8 +402,8 @@ func TestSeriesFolderFor(t *testing.T) {
 	}
 }
 
-// the three rules of the library's guess, after the written value: the
-// series' folder already there, else the guess, else none
+// the rules of the library's guess, after the written value: the language
+// the series tells, else the series' folder already there, else none
 func TestGuessFolderLanguage(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -411,11 +411,15 @@ func TestGuessFolderLanguage(t *testing.T) {
 		dirs  []string
 		want  string
 	}{
-		{"one tagged folder there", "Test Series", []string{"Test Series [uk]"}, "uk"},
-		{"the untagged folder there", "Test Series", []string{"Test Series", "Test Series [uk]"}, "none"},
+		{"nothing tells: the tagged folder there", "Test Series", []string{"Test Series [uk]"}, "uk"},
+		{"nothing tells: the untagged folder there", "Test Series", []string{"Test Series", "Test Series [uk]"}, "none"},
 		{"nothing there: the guess", "Мы", nil, "ru"},
 		{"nothing there, nothing tells", "Test Series", nil, "none"},
 		{"two tagged folders: the guess", "Мы", []string{"Мы [uk]", "Мы [en]"}, "ru"},
+		// the same title in another language gets a folder of its own
+		{"another language's folder there: the guess", "Мы", []string{"Мы [uk]"}, "ru"},
+		{"its own language's folder there", "Мы", []string{"Мы [ru]"}, "ru"},
+		{"an untagged folder there: the guess", "Мы", []string{"Мы"}, "ru"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

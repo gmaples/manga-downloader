@@ -8,10 +8,13 @@
 package library
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -59,10 +62,16 @@ type Options map[string]Value
 // Entry is one series of the list
 type Entry struct {
 	URL string
-	// Line is the line of the entry's url, for messages
+	// Line is the line of the entry's url, for messages (of the entry's
+	// start when it has no url)
 	Line int
-	// Options are the entry's own keys, url left out
+	// Options are the entry's own keys, url left out; the ones that read
+	// when the entry has a problem
 	Options Options
+	// Err is why the entry can't be used (an unknown key, a value of the
+	// wrong kind, no url, the same series as an earlier entry), nil when it
+	// can; only this entry fails then, the others are used
+	Err error
 }
 
 // FolderLanguage is the entry's folder-language as written, "" when it has none
@@ -70,16 +79,62 @@ func (e Entry) FolderLanguage() string {
 	return strings.TrimSpace(e.Options[KeyFolderLanguage].Text)
 }
 
+// Key tells the entry apart from the others of the file: its url and its own
+// language, as one series can be listed once per language. Two entries with
+// the same key are the same series; the second one is refused (Err).
+func (e Entry) Key() string {
+	return EntryKey(e.URL, e.Options["language"].Text)
+}
+
+// EntryKey is the Key of an entry with url and language (its own language
+// key as written, "" when it has none)
+func EntryKey(url, language string) string {
+	return strings.TrimSpace(url) + "\x00" + strings.TrimSpace(language)
+}
+
 // File is a read series.yaml
 type File struct {
 	Path     string
 	Defaults Options
-	Series   []Entry
+	// DefaultsErr is why the defaults block can't be used; every entry fails
+	// with it then, and the file's entries are still listed
+	DefaultsErr error
+	Series      []Entry
 }
 
-// Read reads the library at path. A file that doesn't parse, or isn't a
-// defaults block and a series list of url entries, is an error naming the
-// line; an unknown key is an error too, so a typo never passes silently.
+// Ref names one entry for a change to the file: its position in the series
+// list when it was read, and its Key, which must still be the key there. An
+// entry that moved since (a line added or taken out above it by hand) is
+// found by its key.
+type Ref struct {
+	At  int
+	Key string
+}
+
+// RefOf is the Ref of the at-th entry of f
+func (f *File) RefOf(at int) Ref {
+	return Ref{At: at, Key: f.Series[at].Key()}
+}
+
+// Locate is the position of the entry r names in f.Series, -1 when none
+func (f *File) Locate(r Ref) int {
+	if r.At >= 0 && r.At < len(f.Series) && f.Series[r.At].URL != "" && f.Series[r.At].Key() == r.Key {
+		return r.At
+	}
+	for i, e := range f.Series {
+		if e.URL != "" && e.Key() == r.Key {
+			return i
+		}
+	}
+
+	return -1
+}
+
+// Read reads the library at path. A file that doesn't parse as YAML, or isn't
+// a defaults block and a series list, is an error naming the line. A
+// problem of one entry (an unknown key, so a typo never passes silently, or
+// a value of the wrong kind) is kept in that entry's Err, so only that
+// entry fails.
 func Read(path string) (*File, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -97,8 +152,15 @@ func Read(path string) (*File, error) {
 // Parse reads a library from data (see Read)
 func Parse(data []byte) (*File, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, err
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
+		return nil, yamlErr(err)
+	}
+	var next yaml.Node
+	if err := dec.Decode(&next); err == nil {
+		return nil, problem(&next, "secondDoc", "", "", 0, "the file holds one document; a second one starts here (after a \"---\" line), so take it out or join it to the first")
+	} else if !errors.Is(err, io.EOF) {
+		return nil, yamlErr(err)
 	}
 	f := &File{Defaults: Options{}}
 	if len(doc.Content) == 0 {
@@ -107,106 +169,171 @@ func Parse(data []byte) (*File, error) {
 	}
 	root := doc.Content[0]
 	if root.Kind != yaml.MappingNode {
-		return nil, lineErr(root, "the file must hold a defaults block and a series list")
+		return nil, problem(root, "notMapping", "", "", 0, "the file must hold a defaults block and a series list")
 	}
 	seen := map[string]bool{}
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		key, val := root.Content[i], root.Content[i+1]
 		if seen[key.Value] {
-			return nil, lineErr(key, "%s is given twice", key.Value)
+			return nil, problem(key, "twice", key.Value, "", 0, "%s is given twice", key.Value)
 		}
 		seen[key.Value] = true
 		switch key.Value {
 		case "defaults":
-			opts, err := options(val, false)
-			if err != nil {
-				return nil, err
-			}
-			f.Defaults = opts
+			f.Defaults, f.DefaultsErr = options(val, false)
 		case "series":
 			if isNull(val) {
 				continue
 			}
 			if val.Kind != yaml.SequenceNode {
-				return nil, lineErr(val, "series must be a list of entries, each starting with \"- url:\"")
+				return nil, problem(val, "notList", "", "", 0, "series must be a list of entries, each starting with \"- url:\"")
 			}
+			keys := map[string]int{}
 			for _, item := range val.Content {
-				e, err := entry(item)
-				if err != nil {
-					return nil, err
+				e := entry(item)
+				if e.URL != "" {
+					if line, dup := keys[e.Key()]; dup && e.Err == nil {
+						e.Err = problem(item, "sameSeries", "", "", line, "the same series as line %d (the same url and language); give it another language or take one out", line)
+					} else if !dup {
+						keys[e.Key()] = e.Line
+					}
 				}
 				f.Series = append(f.Series, e)
 			}
 		default:
-			return nil, lineErr(key, "unknown key %q: the file holds defaults and series", key.Value)
+			return nil, problem(key, "unknownTop", key.Value, "", 0, "unknown key %q: the file holds defaults and series", key.Value)
 		}
 	}
 
 	return f, nil
 }
 
-// entry reads one item of the series list
-func entry(n *yaml.Node) (Entry, error) {
+// yamlLine finds the line in a YAML reader's error
+var yamlLine = regexp.MustCompile(`line (\d+)`)
+
+// yamlErr is err from the YAML reader, with a hint for the mistake Windows
+// paths make: a backslash in double quotes starts an escape
+func yamlErr(err error) error {
+	if strings.Contains(err.Error(), "unknown escape character") {
+		line := 0
+		if m := yamlLine.FindStringSubmatch(err.Error()); m != nil {
+			line, _ = strconv.Atoi(m[1])
+		}
+		return &Problem{Code: "escape", Line: line, text: fmt.Sprintf("%v (in double quotes a backslash starts an escape: write a Windows path as it is, J:\\Manga, in single quotes, 'J:\\Manga', or with each backslash doubled, \"J:\\\\Manga\")", err)}
+	}
+
+	return err
+}
+
+// entry reads one item of the series list; a problem is kept in its Err
+func entry(n *yaml.Node) Entry {
 	if n.Kind != yaml.MappingNode {
-		return Entry{}, lineErr(n, "each entry of series must be a url with its options (\"- url: …\")")
+		e := Entry{Line: n.Line, Options: Options{}, Err: problem(n, "notEntry", "", "", 0, "each entry of series must be a url with its options (\"- url: …\")")}
+		if n.Kind == yaml.ScalarNode {
+			e.URL = strings.TrimSpace(n.Value)
+		}
+		return e
 	}
 	opts, err := options(n, true)
-	if err != nil {
-		return Entry{}, err
-	}
-	url, ok := opts["url"]
-	if !ok || strings.TrimSpace(url.Text) == "" {
-		return Entry{}, lineErr(n, "an entry has no url")
-	}
+	url := opts["url"]
 	delete(opts, "url")
+	e := Entry{URL: strings.TrimSpace(url.Text), Line: url.Line, Options: opts, Err: err}
+	if e.URL == "" {
+		e.Line = n.Line
+		if e.Err == nil {
+			e.Err = problem(n, "noURL", "", "", 0, "an entry has no url")
+		}
+	}
 
-	return Entry{URL: strings.TrimSpace(url.Text), Line: url.Line, Options: opts}, nil
+	return e
 }
 
 // options reads a mapping of keys to single values; url is a key only in an
-// entry
+// entry. The keys that read are returned with the first problem.
 func options(n *yaml.Node, inEntry bool) (Options, error) {
 	opts := Options{}
 	if isNull(n) {
 		return opts, nil
 	}
 	if n.Kind != yaml.MappingNode {
-		return nil, lineErr(n, "expected keys and values (\"format: cbz\")")
+		return opts, problem(n, "expectedKeys", "", "", 0, "expected keys and values (\"format: cbz\")")
 	}
+	var first error
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key, val := n.Content[i], n.Content[i+1]
 		name := key.Value
-		if _, dup := opts[name]; dup {
-			return nil, lineErr(key, "%s is given twice", name)
-		}
-		if !(inEntry && name == "url") {
-			if _, known := keys[name]; !known {
-				return nil, lineErr(key, "unknown key %q (keys are the long options, such as format or output-dir)", name)
+		err := func() error {
+			if _, dup := opts[name]; dup {
+				return problem(key, "twice", name, "", 0, "%s is given twice", name)
 			}
-		}
-		if val.Kind != yaml.ScalarNode {
-			return nil, lineErr(val, "%s must be a single value", name)
-		}
-		v := Value{Text: val.Value, Line: key.Line}
-		if !(inEntry && name == "url") {
-			if err := keys[name](&grabber.Settings{}, v.Text); err != nil {
-				return nil, lineErr(val, "%s: %v", name, err)
+			if !(inEntry && name == "url") {
+				if _, known := keys[name]; !known {
+					return problem(key, "unknownKey", name, "", 0, "unknown key %q (keys are the long options, such as format or output-dir)", name)
+				}
 			}
+			if val.Kind != yaml.ScalarNode {
+				return problem(val, "notSingle", name, "", 0, "%s must be a single value", name)
+			}
+			if !(inEntry && name == "url") {
+				if err := keys[name](&grabber.Settings{}, val.Value); err != nil {
+					return problem(val, valueCode(err), name, val.Value, 0, "%s: %v", name, err)
+				}
+			}
+			return nil
+		}()
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+			continue
 		}
-		opts[name] = v
+		opts[name] = Value{Text: val.Value, Line: key.Line}
 	}
 
-	return opts, nil
+	return opts, first
 }
 
 func isNull(n *yaml.Node) bool {
 	return n.Kind == yaml.ScalarNode && n.Tag == "!!null"
 }
 
-// lineErr is an error at n's line
-func lineErr(n *yaml.Node, format string, a ...any) error {
-	return fmt.Errorf("line %d: %s", n.Line, fmt.Sprintf(format, a...))
+// Problem is a mistake in the file, at its line: Code says which, for a front
+// end to word it in its own language, with Key, Value and Other (another
+// line) when the code has them. Its Error is the English message.
+type Problem struct {
+	Line  int
+	Code  string
+	Key   string
+	Value string
+	Other int
+	text  string
 }
+
+func (p *Problem) Error() string { return p.text }
+
+// problem is a Problem at n's line, worded by format
+func problem(n *yaml.Node, code, key, value string, other int, format string, a ...any) error {
+	return &Problem{Line: n.Line, Code: code, Key: key, Value: value, Other: other, text: fmt.Sprintf("line %d: %s", n.Line, fmt.Sprintf(format, a...))}
+}
+
+// valueCode is the Problem code of a value its key refuses
+func valueCode(err error) string {
+	switch {
+	case errors.Is(err, errBool):
+		return "notBool"
+	case errors.Is(err, errWhole):
+		return "notNumber"
+	case errors.Is(err, errSmall):
+		return "notSmall"
+	}
+	return "badValue"
+}
+
+var (
+	errBool  = errors.New("must be true or false")
+	errWhole = errors.New("must be a whole number")
+	errSmall = errors.New("must be a whole number from 0 to 255")
+)
 
 // setter writes one key's value into the settings
 type setter func(s *grabber.Settings, v string) error
@@ -259,7 +386,7 @@ func boolean(field func(*grabber.Settings) *bool) setter {
 	return func(s *grabber.Settings, v string) error {
 		b, err := strconv.ParseBool(strings.TrimSpace(v))
 		if err != nil {
-			return errors.New("must be true or false")
+			return errBool
 		}
 		*field(s) = b
 		return nil
@@ -270,7 +397,7 @@ func integer(field func(*grabber.Settings) *int) setter {
 	return func(s *grabber.Settings, v string) error {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil {
-			return errors.New("must be a whole number")
+			return errWhole
 		}
 		*field(s) = n
 		return nil
@@ -281,7 +408,7 @@ func small(field func(*grabber.Settings) *uint8) setter {
 	return func(s *grabber.Settings, v string) error {
 		n, err := strconv.ParseUint(strings.TrimSpace(v), 10, 8)
 		if err != nil {
-			return errors.New("must be a whole number from 0 to 255")
+			return errSmall
 		}
 		*field(s) = uint8(n)
 		return nil
@@ -311,6 +438,12 @@ func (opts Options) Apply(s *grabber.Settings) error {
 // layers can turn them off.
 func (f *File) Settings(base grabber.Settings, over func(*grabber.Settings), e Entry) (grabber.Settings, error) {
 	s := base
+	if f.DefaultsErr != nil {
+		return s, fmt.Errorf("defaults: %w", f.DefaultsErr)
+	}
+	if e.Err != nil {
+		return s, e.Err
+	}
 	s.SeriesFolder, s.SkipExisting = true, true
 	if err := f.Defaults.Apply(&s); err != nil {
 		return s, fmt.Errorf("defaults: %w", err)

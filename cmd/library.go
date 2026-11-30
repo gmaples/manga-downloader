@@ -192,7 +192,7 @@ func runLibrary(out io.Writer, f *library.File, base grabber.Settings, over libr
 	for i, e := range f.Series {
 		fmt.Fprintf(out, "%s %s\n", color.CyanString("[%d/%d]", i+1, len(f.Series)), e.URL)
 		r := libraryResult{name: e.URL}
-		r.u, r.err = updateLibraryEntry(out, f, base, over, e, open, &r.name)
+		r.u, r.err = updateLibraryEntry(out, f, base, over, i, open, &r.name)
 		if r.err != nil {
 			fmt.Fprintf(out, "- %s %s\n", color.RedString("failed:"), r.err)
 		} else {
@@ -218,13 +218,15 @@ func runLibrary(out io.Writer, f *library.File, base grabber.Settings, over libr
 	return code
 }
 
-// updateLibraryEntry opens and updates one entry, writing its guessed folder
-// language into the file; name becomes the series' title once it's known
-func updateLibraryEntry(out io.Writer, f *library.File, base grabber.Settings, over library.Options, e library.Entry, open func(string, *grabber.Settings) (*core.Series, error), name *string) (core.LibraryUpdate, error) {
+// updateLibraryEntry opens and updates the at-th entry, writing its guessed
+// folder language into that entry of the file; name becomes the series' title once it's known
+func updateLibraryEntry(out io.Writer, f *library.File, base grabber.Settings, over library.Options, at int, open func(string, *grabber.Settings) (*core.Series, error), name *string) (core.LibraryUpdate, error) {
+	e := f.Series[at]
 	s, skip, err := librarySettings(f, base, over, e)
 	if err != nil {
 		return core.LibraryUpdate{}, err
 	}
+	browser.SetVisible(s.BrowserVisible)
 	series, err := open(e.URL, &s)
 	if err != nil {
 		return core.LibraryUpdate{}, err
@@ -235,7 +237,7 @@ func updateLibraryEntry(out io.Writer, f *library.File, base grabber.Settings, o
 		if f.Path == "" {
 			return nil
 		}
-		written, err := library.WriteFolderLanguage(f.Path, e.URL, lang)
+		written, err := library.WriteFolderLanguage(f.Path, f.RefOf(at), lang)
 		switch {
 		case err != nil:
 			fmt.Fprintf(out, "- %s of %s is %s, but it couldn't be written into %s: %s\n", color.YellowString("folder language"), series.Title, lang, f.Path, err)

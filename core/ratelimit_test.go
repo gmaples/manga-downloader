@@ -93,3 +93,29 @@ func TestLimiterSharedByRoot(t *testing.T) {
 		t.Error("a download into another root shares the pace")
 	}
 }
+
+// WithLimitsDir names the folder of the pacing files whatever folder the
+// series saves into: the library's series save under their own root and
+// share the app's files
+func TestWithLimitsDirKeepsThePacingFilesApart(t *testing.T) {
+	g, mg, w, mw := ratelimit.StartGap, ratelimit.MaxGap, ratelimit.StartWait, ratelimit.MaxWait
+	ratelimit.StartGap, ratelimit.MaxGap, ratelimit.StartWait, ratelimit.MaxWait = 2*time.Millisecond, time.Second, 5*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { ratelimit.StartGap, ratelimit.MaxGap, ratelimit.StartWait, ratelimit.MaxWait = g, mg, w, mw })
+
+	site := newFakeSite(t, fakeChapter{number: 1, pages: 2, limitedOnce: map[int]bool{1: true}})
+	series, root := newSeries(t, site, false)
+	limits := t.TempDir()
+	dir := SeriesDir(filepath.Join(root, "Manga Downloader"), series.Title, "")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := series.WithOutputDir(dir).WithLimitsDir(limits).Download(context.Background(), listed(site), nil, "", &recorder{}); err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(limits, ratelimit.FileName)); err != nil {
+		t.Errorf("no %s in the limits folder: %v", ratelimit.FileName, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, ratelimit.FileName)); !os.IsNotExist(err) {
+		t.Errorf("the file was written into the download root: %v", err)
+	}
+}

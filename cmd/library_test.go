@@ -112,8 +112,9 @@ func libraryTestBase() grabber.Settings {
 	return s
 }
 
-// a series that fails (here, one no site opens) is reported and the next
-// one goes on; the summary names each, and the exit code is 1
+// a series that fails (one no site opens, a bad value, a typo, a key the
+// library refuses) is reported and the next one goes on; the summary names
+// each, and the exit code is 1
 func TestRunLibraryGoesOnAfterAFailure(t *testing.T) {
 	noColor(t)
 	f, out := libraryFile(t, `defaults:
@@ -123,12 +124,18 @@ series:
   - url: https://nowhere.example/two
   - url: https://c.example/three
     format: nope
+  - url: https://e.example/typo
+    formt: cbz
+  - url: https://f.example/again
+    skip-existing: false
   - url: https://d.example/four
 `)
 	open := libraryOpener(t, map[string]*librarySite{
 		"https://a.example/one":   {title: "One", pages: map[float64]int{1: 1, 2: 1}},
 		"https://c.example/three": {title: "Three", pages: map[float64]int{1: 1}},
 		"https://d.example/four":  {title: "Four", pages: map[float64]int{1: 1}},
+		"https://e.example/typo":  {title: "Typo", pages: map[float64]int{1: 1}},
+		"https://f.example/again": {title: "Again", pages: map[float64]int{1: 1}},
 	})
 	var buf bytes.Buffer
 
@@ -139,10 +146,12 @@ series:
 		t.Errorf("exit code %d, want 1\n%s", code, text)
 	}
 	for _, want := range []string{
-		"[1/4] https://a.example/one",
+		"[1/6] https://a.example/one",
 		"- One: 2 saved, 0 already there, 0 failed",
 		"- https://nowhere.example/two: failed: site not recognised",
 		`- https://c.example/three: failed: format "nope"`,
+		`- https://e.example/typo: failed: line 9: unknown key "formt"`,
+		"- https://f.example/again: failed: skip-existing: false",
 		"- Four: 1 saved, 0 already there, 0 failed",
 	} {
 		if !strings.Contains(text, want) {
