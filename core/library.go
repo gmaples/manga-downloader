@@ -15,13 +15,8 @@ import (
 type LibraryUpdate struct {
 	// Dir is the folder the series saved into
 	Dir string
-	// FolderLanguage is the folder language the run used; Guessed when the
-	// entry had none and the update guessed it (see GuessFolderLanguage)
-	FolderLanguage string
-	Guessed        bool
-	// WriteErr is why the guess couldn't be written into the file; the
-	// update still used it
-	WriteErr error
+	// LibraryGuess is the fork's folder language of the update (library_fork.go)
+	LibraryGuess
 	// Locked counts the chapters left out because they can't be read logged out
 	Locked int
 	// Saved, Existing and Failed count the files saved, the ones already
@@ -64,29 +59,14 @@ func (s *Series) UpdateLibrary(ctx context.Context, skip []ranges.Range, write f
 
 // PrepareLibrary is the start of a library update, before anything is
 // downloaded: the chapters to download (every chapter listed, the locked
-// ones left out) and the series to download them with. With series folders
-// on and no folder language given, the folder language is guessed once
-// (GuessFolderLanguage) and passed to write, which writes it into the entry;
-// a failed write is reported in WriteErr and the series goes on with the
-// guess. A series with no chapter to download (every one locked) guesses
-// nothing and writes nothing, as there's nothing to tell its language by
-// yet: the guess waits for an update that has chapters. The series returned has its own copy of the settings, so the
-// settings s was opened with keep what the file says.
+// ones left out), the series to download them with and its folder. In the
+// fork the folder language is guessed once first (see guessLibraryFolder),
+// with write writing it into the entry.
 func (s *Series) PrepareLibrary(write func(lang string) error) (*Series, grabber.Filterables, LibraryUpdate) {
 	var u LibraryUpdate
 	chapters, locked := SplitLocked(s.Chapters)
 	u.Locked = len(locked)
-	if s.settings.SeriesFolder && s.settings.FolderLanguage == "" && len(chapters) > 0 {
-		u.FolderLanguage, u.Guessed = s.GuessFolderLanguage(chapters), true
-		if write != nil {
-			u.WriteErr = write(u.FolderLanguage)
-		}
-		settings := *s.settings
-		settings.FolderLanguage = u.FolderLanguage
-		s = s.WithSettings(&settings)
-	} else {
-		u.FolderLanguage = s.settings.FolderLanguage
-	}
+	s, u.LibraryGuess = s.guessLibraryFolder(chapters, write)
 	u.Dir = s.Dir()
 
 	return s, chapters, u
