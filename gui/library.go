@@ -228,7 +228,7 @@ func (c *Controller) libraryLoop() {
 
 // libraryFail is a result for a series that couldn't be updated
 func libraryFail(r LibraryResult, err error) LibraryResult {
-	if r.Err = messageOf(err); r.Err == nil {
+	if r.Err = libraryMessage(err); r.Err == nil {
 		r.Err = &Message{Text: err.Error()}
 	}
 

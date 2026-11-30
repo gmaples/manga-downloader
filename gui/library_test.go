@@ -100,7 +100,7 @@ func TestUpdateLibraryGoesOnAfterAFailure(t *testing.T) {
 	if r := results[key(libraryURL)]; r.Err == nil || !strings.Contains(r.Err.Text, `format "nope"`) {
 		t.Errorf("bad format = %+v", r)
 	}
-	if r := results[key(libraryURL+"/typo")]; r.Err == nil || !strings.Contains(r.Err.Text, `unknown key "formt"`) {
+	if r := results[key(libraryURL+"/typo")]; r.Err == nil || !strings.Contains(r.Err.Text, `unknown key "formt"`) || r.Err.Key != "errors.library.unknownKey" {
 		t.Errorf("a typo = %+v", r)
 	}
 	if r := results[key(libraryURL+"/b")]; r.Err != nil || r.Saved != 1 {

@@ -190,8 +190,12 @@ func runLibrary(out io.Writer, f *library.File, base grabber.Settings, over libr
 	}
 	results := make([]libraryResult, 0, len(f.Series))
 	for i, e := range f.Series {
-		fmt.Fprintf(out, "%s %s\n", color.CyanString("[%d/%d]", i+1, len(f.Series)), e.URL)
-		r := libraryResult{name: e.URL}
+		name := e.URL
+		if name == "" {
+			name = fmt.Sprintf("the entry at line %d", e.Line)
+		}
+		fmt.Fprintf(out, "%s %s\n", color.CyanString("[%d/%d]", i+1, len(f.Series)), name)
+		r := libraryResult{name: name}
 		r.u, r.err = updateLibraryEntry(out, f, base, over, i, open, &r.name)
 		if r.err != nil {
 			fmt.Fprintf(out, "- %s %s\n", color.RedString("failed:"), r.err)
@@ -279,7 +283,11 @@ func listLibrary(out io.Writer, f *library.File, over library.Options) int {
 	code := 0
 	base := libraryBase()
 	for i, e := range f.Series {
-		fmt.Fprintf(out, "%d. %s (line %d)\n", i+1, e.URL, e.Line)
+		name := e.URL
+		if name == "" {
+			name = "(no url)"
+		}
+		fmt.Fprintf(out, "%d. %s (line %d)\n", i+1, name, e.Line)
 		from := map[string]librarySource{
 			"series-folder": {"true", "library"},
 			"skip-existing": {"true", "library"},

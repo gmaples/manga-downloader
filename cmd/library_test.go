@@ -128,6 +128,7 @@ series:
     formt: cbz
   - url: https://f.example/again
     skip-existing: false
+  - format: cbz
   - url: https://d.example/four
 `)
 	open := libraryOpener(t, map[string]*librarySite{
@@ -146,12 +147,13 @@ series:
 		t.Errorf("exit code %d, want 1\n%s", code, text)
 	}
 	for _, want := range []string{
-		"[1/6] https://a.example/one",
+		"[1/7] https://a.example/one",
 		"- One: 2 saved, 0 already there, 0 failed",
 		"- https://nowhere.example/two: failed: site not recognised",
 		`- https://c.example/three: failed: format "nope"`,
 		`- https://e.example/typo: failed: line 9: unknown key "formt"`,
 		"- https://f.example/again: failed: skip-existing: false",
+		"- the entry at line 12: failed: line 12: an entry has no url",
 		"- Four: 1 saved, 0 already there, 0 failed",
 	} {
 		if !strings.Contains(text, want) {
