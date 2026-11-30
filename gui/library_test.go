@@ -210,6 +210,16 @@ func TestLibraryTab(t *testing.T) {
 	if m := lib.Entries[0].ProblemMsg; m == nil || m.Key != "errors.library.unknownKey" || m.Args["key"] != "fromat" || m.Args["line"] != 3 {
 		t.Errorf("the typo's message = %+v", m)
 	}
+	// the form shows the typo, and emptying it takes it out
+	if lib.Entries[0].Options["fromat"] != "cbz" {
+		t.Errorf("the typo isn't among the options: %+v", lib.Entries[0].Options)
+	}
+	if err := a.LibrarySet(0, key("x"), map[string]string{"fromat": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if e := a.Library().Entries[0]; e.Problem != "" || len(e.Options) != 0 {
+		t.Errorf("after taking the typo out = %+v", e)
+	}
 	// a file that doesn't read is the tab's error
 	if err := os.WriteFile(path, []byte("series:\n  - url: x\n    format: [cbz\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -328,5 +338,32 @@ func TestLibraryJobsPaceByTheAppsFiles(t *testing.T) {
 	jobs := libraryJobs("series.yaml", grabber.Settings{OutputDir: "J:/Manga"}, f, []library.Ref{f.RefOf(0)})
 	if len(jobs) != 1 || jobs[0].limits != "J:/Manga" || jobs[0].base.OutputDir != filepath.Join("J:/Manga", LibraryFolder) {
 		t.Errorf("jobs = %+v", jobs)
+	}
+}
+
+// Restart of a library update's group while it still runs queues the
+// series again behind the update
+func TestRestartOfARunningLibraryGroup(t *testing.T) {
+	gate := make(chan struct{})
+	c, site, _ := newTestController(t, false, gate, chapters(1, 1)...)
+	prefs := filepath.Join(t.TempDir(), "gui.json")
+	path := writeLibraryFile(t, prefs, t.TempDir(), "defaults:\n  output-dir: OUT\nseries:\n  - url: "+libraryURL+"\n")
+	f, err := library.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.UpdateLibrary(libraryJobs(path, c.Settings(), f, []library.Ref{f.RefOf(0)}))
+	<-site.entered
+	waitUntil(t, "the update's group", func() bool { return lastGroup(c).Running })
+	if ok, err := c.RestartLibrary(lastGroup(c).ID, path); !ok || err != nil {
+		t.Fatalf("RestartLibrary = %v, %v", ok, err)
+	}
+	if st := c.LibraryStatus(); st.Current != key(libraryURL) || len(st.Queued) != 1 {
+		t.Errorf("status after the restart = %+v, want the series queued again", st)
+	}
+	close(gate)
+	waitLibrary(t, c)
+	if r := c.LibraryResults()[key(libraryURL)]; r.Err != nil || r.Existing != 1 {
+		t.Errorf("the queued update = %+v, want the chapter already there", r)
 	}
 }

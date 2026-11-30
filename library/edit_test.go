@@ -55,6 +55,14 @@ func TestEditsAroundABadEntry(t *testing.T) {
 	if got, want := readText(t, path), "series:\n  - url: https://a\n    bundle: true\n  - url: https://b\n    format: pdf\n"; got != want {
 		t.Errorf("file = %q, want %q", got, want)
 	}
+	// a typo's key can be taken out
+	path = writeLibrary(t, "series:\n  - url: https://a\n    fromat: cbz\n")
+	if err := SetEntry(path, urlRef(t, path, "https://a"), map[string]string{"fromat": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readText(t, path), "series:\n  - url: https://a\n"; got != want {
+		t.Errorf("file = %q, want %q", got, want)
+	}
 }
 
 // an empty folder-language: counts as none written, and is filled in place

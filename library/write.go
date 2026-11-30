@@ -160,15 +160,16 @@ func readEntry(path string, r Ref) ([]byte, *File, int, error) {
 }
 
 // checkOptions refuses a key the file doesn't take, or a value its key
-// doesn't, before anything is written
+// doesn't, before anything is written; any key can be taken out
 func checkOptions(opts map[string]string) error {
 	for k, v := range opts {
+		// an empty value takes the key out, a mistyped one too
+		if v == "" {
+			continue
+		}
 		set, ok := keys[k]
 		if !ok {
 			return fmt.Errorf("unknown key %q", k)
-		}
-		if v == "" {
-			continue
 		}
 		if strings.ContainsAny(v, "\r\n") {
 			return fmt.Errorf("%s must be on one line", k)
@@ -259,7 +260,7 @@ func sameFile(a, b *File, changed int) bool {
 		if a.Series[i].URL != b.Series[i].URL || !reflect.DeepEqual(strip(a.Series[i].Options), strip(b.Series[i].Options)) {
 			return false
 		}
-		if i != changed && (a.Series[i].Err == nil) != (b.Series[i].Err == nil) {
+		if i != changed && ((a.Series[i].Err == nil) != (b.Series[i].Err == nil) || !reflect.DeepEqual(strip(a.Series[i].Bad), strip(b.Series[i].Bad))) {
 			return false
 		}
 	}

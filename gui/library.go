@@ -105,13 +105,19 @@ func libraryJobs(path string, s grabber.Settings, f *library.File, refs []librar
 // another, each as a group of its own (see updateLibraryEntry), while the
 // window's other downloads go on.
 func (c *Controller) UpdateLibrary(jobs []libraryJob) {
+	c.updateLibrary(jobs, false)
+}
+
+// updateLibrary is UpdateLibrary; with again, a series updating now is
+// queued again behind it (a Restart while it runs), one queued is still left
+func (c *Controller) updateLibrary(jobs []libraryJob, again bool) {
 	c.mu.Lock()
 	if c.lib.results == nil {
 		c.lib.results = map[string]LibraryResult{}
 	}
 	added := 0
 	for _, j := range jobs {
-		if c.libraryHasLocked(j.ref.Key) {
+		if c.libraryQueuedLocked(j.ref.Key) || (!again && c.lib.current == j.ref.Key) {
 			continue
 		}
 		c.lib.queue = append(c.lib.queue, j)
@@ -132,12 +138,9 @@ func (c *Controller) UpdateLibrary(jobs []libraryJob) {
 	}
 }
 
-// libraryHasLocked reports whether the entry of key is queued or updating.
-// The caller holds c.mu.
-func (c *Controller) libraryHasLocked(key string) bool {
-	if c.lib.current == key {
-		return true
-	}
+// libraryQueuedLocked reports whether the entry of key is waiting to
+// update. The caller holds c.mu.
+func (c *Controller) libraryQueuedLocked(key string) bool {
 	for _, j := range c.lib.queue {
 		if j.ref.Key == key {
 			return true
@@ -402,7 +405,7 @@ func (c *Controller) RestartLibrary(id int, path string) (ok bool, err error) {
 		return false, nil
 	}
 	if job != nil {
-		c.UpdateLibrary([]libraryJob{*job})
+		c.updateLibrary([]libraryJob{*job}, true)
 		return true, nil
 	}
 	if path == "" {
@@ -421,7 +424,7 @@ func (c *Controller) RestartLibrary(id int, path string) (ok bool, err error) {
 	if len(refs) == 0 {
 		return true, uiErr("errors.libraryGone", map[string]any{"url": url}, nil)
 	}
-	c.UpdateLibrary(libraryJobs(path, settings, f, refs))
+	c.updateLibrary(libraryJobs(path, settings, f, refs), true)
 
 	return true, nil
 }

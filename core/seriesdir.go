@@ -71,9 +71,12 @@ func SeriesFolderFor(root, title, lang string) string {
 // for sure comes first (FolderLanguage's guess from its chapters, the
 // language filter and the site), so a second series of the same title in
 // another language gets a folder tagged with its own language rather than
-// the first one's. When nothing tells, the series' folder already in root
-// is kept (see SeriesFolderDir; FolderLanguageNone for an untagged one), so
-// existing folders keep their names, else FolderLanguageNone.
+// the first one's: an existing folder is kept for a known language only
+// when it's the untagged one and already holds a file this update would
+// write (see holdsFilesOf), so a series saved there before keeps its files.
+// When nothing tells, the series' folder already in root is kept (see
+// SeriesFolderDir; FolderLanguageNone for an untagged one), else
+// FolderLanguageNone.
 func (s *Series) GuessFolderLanguage(chapters grabber.Filterables) string {
 	root, filter := "", ""
 	if s.settings != nil {
@@ -84,6 +87,9 @@ func (s *Series) GuessFolderLanguage(chapters grabber.Filterables) string {
 		declared = p.PageLanguage()
 	}
 	if tag := FolderLanguage(chapters, filter, s.Languages, s.Title, declared); tag != "" {
+		if plain := SeriesDir(root, s.Title, ""); s.holdsFilesOf(plain, chapters) {
+			return FolderLanguageNone
+		}
 		return tag
 	}
 	dir := SeriesFolderDir(root, s.Title)
@@ -96,6 +102,40 @@ func (s *Series) GuessFolderLanguage(chapters grabber.Filterables) string {
 	}
 
 	return FolderLanguageNone
+}
+
+// holdsFilesOf reports whether dir holds a file a download of chapters with
+// the series' settings would write, by the names --skip-existing checks: a
+// chapter's, a volume's or the bundle's
+func (s *Series) holdsFilesOf(dir string, chapters grabber.Filterables) bool {
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() || s.Site == nil {
+		return false
+	}
+	format := s.Site.GetFormat()
+	for _, chap := range chapters {
+		if name, err := packer.ChapterName(s.Title, s.Site.GetFilenameTemplate(), format, grabber.ChapterOf(chap)); err == nil && packer.Exists(dir, name) {
+			return true
+		}
+	}
+	if s.settings == nil {
+		return false
+	}
+	if s.settings.Bundle {
+		if name, err := s.bundleName(chapters, AllChaptersRange(chapters).String()); err == nil && packer.Exists(dir, name) {
+			return true
+		}
+	}
+	if spec, err := ParseVolumes(s.settings.Volumes); err == nil && spec != nil {
+		if volumes, _, err := GroupVolumes(chapters, spec); err == nil {
+			for _, v := range volumes {
+				if name, err := s.volumeName(v); err == nil && packer.Exists(dir, name) {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
 }
 
 // SeriesFolderDir is the folder of a series inside root when saving into series

@@ -205,6 +205,10 @@ func (a *App) Library() LibraryDTO {
 		for k, v := range e.Options {
 			d.Options[k] = v.Text
 		}
+		// a typo shows in the form too, for its field to be emptied
+		for k, v := range e.Bad {
+			d.Options[k] = v.Text
+		}
 		switch {
 		case e.URL != "" && status.Current == d.Key:
 			d.State = "updating"

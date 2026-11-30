@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/elboletaire/manga-downloader/grabber"
+	"github.com/elboletaire/manga-downloader/packer"
 )
 
 // librarySeries is the fake series with its chapters listed, saving into
@@ -157,5 +158,47 @@ func TestUpdateLibraryAllLockedGuessesNothing(t *testing.T) {
 	}, &recorder{})
 	if err != nil || u.Guessed || u.FolderLanguage != "" || u.Locked != 2 || u.Saved != 0 {
 		t.Errorf("update = %+v, %v", u, err)
+	}
+}
+
+// an untagged folder that already holds the series' files is kept, even
+// for a known language, so a series saved there before isn't saved again
+func TestUpdateLibraryKeepsAnUntaggedFolderWithItsFiles(t *testing.T) {
+	series, site, root := librarySeries(t, fakeChapter{number: 1, pages: 1}, fakeChapter{number: 2, pages: 1})
+	for _, c := range series.Chapters {
+		c.(*grabber.Chapter).Language = "en"
+	}
+	plain := filepath.Join(root, "Test Series")
+	if err := os.Mkdir(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name, err := packer.ChapterName(series.Title, site.GetFilenameTemplate(), site.GetFormat(), grabber.ChapterOf(series.Chapters[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plain, name), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	u, err := series.UpdateLibrary(context.Background(), nil, nil, &recorder{})
+	if err != nil || u.FolderLanguage != FolderLanguageNone || u.Dir != plain || u.Saved != 1 || u.Existing != 1 {
+		t.Errorf("update = %+v, %v; want the untagged folder, 1 saved and 1 there", u, err)
+	}
+}
+
+// the same title in two languages, one after the other in one root with
+// dedupe on: each saves every chapter into its own folder, and neither
+// takes the other's files for its own
+func TestUpdateLibraryTwoLanguagesWithDedupe(t *testing.T) {
+	series, site, root := librarySeries(t, fakeChapter{number: 1, pages: 1}, fakeChapter{number: 2, pages: 1})
+	site.Settings.Dedupe = true
+	for _, lang := range []string{"uk", "en"} {
+		for _, c := range series.Chapters {
+			c.(*grabber.Chapter).Language = lang
+		}
+		u, err := series.UpdateLibrary(context.Background(), nil, nil, &recorder{})
+		want := filepath.Join(root, "Test Series ["+lang+"]")
+		if err != nil || u.Dir != want || u.Saved != 2 || u.Existing != 0 {
+			t.Errorf("%s update = %+v, %v; want 2 saved into %s", lang, u, err, want)
+		}
 	}
 }

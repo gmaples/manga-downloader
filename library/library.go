@@ -68,6 +68,9 @@ type Entry struct {
 	// Options are the entry's own keys, url left out; the ones that read
 	// when the entry has a problem
 	Options Options
+	// Bad are the keys written with a problem (an unknown key, a value its
+	// key refuses), as written, for a front end to show and take out
+	Bad Options
 	// Err is why the entry can't be used (an unknown key, a value of the
 	// wrong kind, no url, the same series as an earlier entry), nil when it
 	// can; only this entry fails then, the others are used
@@ -180,7 +183,7 @@ func Parse(data []byte) (*File, error) {
 		seen[key.Value] = true
 		switch key.Value {
 		case "defaults":
-			f.Defaults, f.DefaultsErr = options(val, false)
+			f.Defaults, _, f.DefaultsErr = options(val, false)
 		case "series":
 			if isNull(val) {
 				continue
@@ -234,10 +237,10 @@ func entry(n *yaml.Node) Entry {
 		}
 		return e
 	}
-	opts, err := options(n, true)
+	opts, bad, err := options(n, true)
 	url := opts["url"]
 	delete(opts, "url")
-	e := Entry{URL: strings.TrimSpace(url.Text), Line: url.Line, Options: opts, Err: err}
+	e := Entry{URL: strings.TrimSpace(url.Text), Line: url.Line, Options: opts, Bad: bad, Err: err}
 	if e.URL == "" {
 		e.Line = n.Line
 		if e.Err == nil {
@@ -249,16 +252,17 @@ func entry(n *yaml.Node) Entry {
 }
 
 // options reads a mapping of keys to single values; url is a key only in an
-// entry. The keys that read are returned with the first problem.
-func options(n *yaml.Node, inEntry bool) (Options, error) {
-	opts := Options{}
+// entry. The keys that read are returned with the first problem, and bad
+// holds the single-valued keys that didn't, an unknown key or a value its
+// key refuses, as written.
+func options(n *yaml.Node, inEntry bool) (opts, bad Options, first error) {
+	opts, bad = Options{}, Options{}
 	if isNull(n) {
-		return opts, nil
+		return opts, bad, nil
 	}
 	if n.Kind != yaml.MappingNode {
-		return opts, problem(n, "expectedKeys", "", "", 0, "expected keys and values (\"format: cbz\")")
+		return opts, bad, problem(n, "expectedKeys", "", "", 0, "expected keys and values (\"format: cbz\")")
 	}
-	var first error
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key, val := n.Content[i], n.Content[i+1]
 		name := key.Value
@@ -285,12 +289,15 @@ func options(n *yaml.Node, inEntry bool) (Options, error) {
 			if first == nil {
 				first = err
 			}
+			if _, dup := opts[name]; !dup && val.Kind == yaml.ScalarNode {
+				bad[name] = Value{Text: val.Value, Line: key.Line}
+			}
 			continue
 		}
 		opts[name] = Value{Text: val.Value, Line: key.Line}
 	}
 
-	return opts, first
+	return opts, bad, first
 }
 
 func isNull(n *yaml.Node) bool {
