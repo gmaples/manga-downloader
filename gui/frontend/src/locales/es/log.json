@@ -39,5 +39,9 @@
   "errorDownload": "error al descargar {{label}}: {{reason}}",
   "packFailed": "{{label}}: error al empaquetar: {{reason}}",
   "errorPacking": "error al empaquetar {{label}}: {{reason}}",
-  "saved": "guardado {{name}}"
+  "saved": "guardado {{name}}",
+  "libraryQueued_one": "biblioteca: {{count}} serie por actualizar",
+  "libraryQueued_other": "biblioteca: {{count}} series por actualizar",
+  "libraryUpdated": "biblioteca: {{title}} actualizada: {{saved}} guardados, {{existing}} ya estaban, {{failed}} fallidos",
+  "libraryFailed": "biblioteca: {{url}} ha fallado: {{reason}}"
 }

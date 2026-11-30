@@ -21,5 +21,29 @@
   "noVolumes": "el sitio no indica a qué volumen pertenecen estos capítulos; indica los volúmenes como rangos de capítulos, p. ej. \"1-7/8-16\"",
   "loadTitle": "No se pudo obtener el título de la serie: {{reason}}",
   "loadChapters": "No se pudo obtener la lista de capítulos: {{reason}}",
-  "noChapterDownloaded": "no se pudo descargar ningún capítulo"
+  "noChapterDownloaded": "no se pudo descargar ningún capítulo",
+  "libraryGone": "{{url}} ya no está en la biblioteca",
+  "libraryNoFolder": "no hay carpeta de ajustes donde guardar la biblioteca",
+  "libraryEmpty": "la biblioteca no tiene ninguna serie",
+  "libraryNotURL": "pega la dirección web de la serie, que empieza por https://",
+  "library": {
+    "unknownKey": "línea {{line}}: clave desconocida «{{key}}» (las claves son las opciones largas, como format u output-dir)",
+    "notSingle": "línea {{line}}: {{key}} debe tener un solo valor",
+    "twice": "línea {{line}}: {{key}} aparece dos veces",
+    "notBool": "línea {{line}}: {{key}} debe ser true o false",
+    "notNumber": "línea {{line}}: {{key}} debe ser un número entero",
+    "notSmall": "línea {{line}}: {{key}} debe ser un número entero de 0 a 255",
+    "badValue": "línea {{line}}: {{key}} no puede ser «{{value}}»",
+    "noURL": "línea {{line}}: la entrada no tiene url",
+    "notEntry": "línea {{line}}: cada entrada debe ser una url con sus opciones («- url: …»)",
+    "sameSeries": "línea {{line}}: es la misma serie que la línea {{other}} (misma url e idioma); ponle otro idioma o quita una",
+    "skipExisting": "skip-existing: false: una actualización de la biblioteca siempre se salta los archivos que ya están; quita la clave",
+    "setting": "{{key}} «{{value}}» no funciona: {{reason}}",
+    "secondDoc": "línea {{line}}: el archivo tiene un solo documento; aquí empieza otro, tras una línea «---»",
+    "escape": "línea {{line}}: entre comillas dobles, una barra invertida empieza un escape; escribe la ruta de Windows tal cual (J:\\Manga), entre comillas simples ('J:\\Manga') o con cada barra doblada (\"J:\\\\Manga\")",
+    "notMapping": "línea {{line}}: el archivo debe tener un bloque defaults y una lista series",
+    "notList": "línea {{line}}: series debe ser una lista de entradas, cada una empezando por «- url:»",
+    "unknownTop": "línea {{line}}: clave desconocida «{{key}}»: el archivo tiene defaults y series",
+    "expectedKeys": "línea {{line}}: se esperaban claves y valores («format: cbz»)"
+  }
 }

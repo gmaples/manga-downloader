@@ -44,8 +44,8 @@ Linux, and as a **command line tool** for scripts, servers and Docker.
 - **Keep a folder up to date**: `--skip-existing` leaves out the chapters you
   already have, so a scheduled run only fetches the new ones.
 - **Library**: list your series in `series.yaml`, and
-  `manga-downloader library` downloads what's missing of each into its own
-  folder.
+  `manga-downloader library` (or the app's Library tab) downloads what's
+  missing of each into its own folder.
 - **E-reader friendly output**: AVIF pages are converted to JPEG, so they don't
   show up blank on Kobo, KOReader or Calibre (WebP too, if you ask).
 - **Flexible output**: one file per chapter, per volume or for everything, as

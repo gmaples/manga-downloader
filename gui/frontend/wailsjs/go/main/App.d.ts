@@ -14,6 +14,22 @@ export function ClearLog():Promise<void>;
 
 export function DismissBrowserAlert():Promise<void>;
 
+export function Library():Promise<main.LibraryDTO>;
+
+export function LibraryAdd():Promise<void>;
+
+export function LibraryAddURL(arg1:string):Promise<void>;
+
+export function LibraryRemove(arg1:number,arg2:string):Promise<void>;
+
+export function LibrarySet(arg1:number,arg2:string,arg3:Record<string, string>):Promise<void>;
+
+export function LibraryShowFile():Promise<void>;
+
+export function LibraryStop():Promise<void>;
+
+export function LibraryUpdate(arg1:Array<main.LibraryRefDTO>):Promise<void>;
+
 export function Load(arg1:string):Promise<void>;
 
 export function Log():Promise<Array<main.LogDTO>>;

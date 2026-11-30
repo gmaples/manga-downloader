@@ -39,5 +39,9 @@
   "errorDownload": "error en descarregar {{label}}: {{reason}}",
   "packFailed": "{{label}}: error en empaquetar: {{reason}}",
   "errorPacking": "error en empaquetar {{label}}: {{reason}}",
-  "saved": "desat {{name}}"
+  "saved": "desat {{name}}",
+  "libraryQueued_one": "biblioteca: {{count}} sèrie per actualitzar",
+  "libraryQueued_other": "biblioteca: {{count}} sèries per actualitzar",
+  "libraryUpdated": "biblioteca: {{title}} actualitzada: {{saved}} desats, {{existing}} ja hi eren, {{failed}} fallits",
+  "libraryFailed": "biblioteca: {{url}} ha fallat: {{reason}}"
 }

@@ -1,8 +1,8 @@
 // The window. Three bands, top to bottom, following the job's own order:
 //
 //   source bar  what to fetch (URL, language and scanlator filters)
-//   workspace   the chapter list | a side panel with Options and Activity,
-//               and the Download action pinned under both tabs
+//   workspace   the chapter list | a side panel with Options, Activity and
+//               Library, and the Download action pinned under the tabs
 //   status bar  the latest log line (the full log opens as a drawer), version
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -14,8 +14,9 @@ import { DownloadDock } from './DownloadDock';
 import { glideMs, measure, play, prefersReducedMotion, stop, type Box, type FlipMode } from './flip';
 import { errorMessage } from './format';
 import { say } from './i18n';
-import { ActivityIcon, SlidersIcon, Spinner } from './icons';
+import { ActivityIcon, BooksIcon, SlidersIcon, Spinner } from './icons';
 import { useI18n } from './i18n/react';
+import { LibraryPanel, type LibraryActions } from './LibraryPanel';
 import { Mascot } from './Mascot';
 import { LogDrawer, StatusBar } from './LogPanel';
 import { createOptionsWriter } from './optionsWriter';
@@ -28,7 +29,7 @@ import { tally } from './run';
 import type { Options, State } from './types';
 import { useWindow } from './useWindow';
 
-type Tab = 'options' | 'activity';
+type Tab = 'options' | 'activity' | 'library';
 
 // how each shared element glides from the simple view (see flip.ts)
 const FLIP_MODES: Record<string, FlipMode> = { mascot: 'scale', wordmark: 'scale', form: 'width', settings: 'move' };
@@ -44,6 +45,8 @@ export function App({ api, initial }: { api: Api; initial?: State }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const gear = useRef<HTMLButtonElement>(null);
   const wasSettingsOpen = useRef(false);
+  // the Library tab's calls, where the backend has a library; made once, so the tab's reads don't repeat
+  const [libraryActions] = useState(() => libraryActionsOf(api));
   // null until the first State, which picks the view the window opens on
   const [view, setView] = useState<View | null>(null);
   if (view === null && state !== null) {
@@ -189,6 +192,7 @@ export function App({ api, initial }: { api: Api; initial?: State }) {
   };
   const counts = tally(state.jobs);
   const failed = state.summary && !state.running ? state.summary.failures.length : counts.failed;
+  const tabs: Tab[] = libraryActions ? ['options', 'activity', 'library'] : ['options', 'activity'];
 
   return (
     <div ref={frame} className={`app${view === 'simple' ? ' simple' : ''}${revealing ? ' revealing' : ''}`}>
@@ -226,10 +230,10 @@ export function App({ api, initial }: { api: Api; initial?: State }) {
 
           <aside className="side" aria-label={t('app.download')}>
             <div className="tabs" role="tablist" aria-label={t('app.tabs.label')}>
-              <TabButton id="options" tab={tab} onSelect={setTab}>
+              <TabButton id="options" tab={tab} onSelect={setTab} tabs={tabs}>
                 <SlidersIcon size={15} /> {t('app.tabs.options')}
               </TabButton>
-              <TabButton id="activity" tab={tab} onSelect={setTab}>
+              <TabButton id="activity" tab={tab} onSelect={setTab} tabs={tabs}>
                 <ActivityIcon size={15} /> {t('app.tabs.activity')}
                 {state.running ? (
                   <span className="tab-badge live" aria-label={t('app.running')}>
@@ -243,9 +247,19 @@ export function App({ api, initial }: { api: Api; initial?: State }) {
                   <span className="tab-badge success" aria-label={t('app.finished')} />
                 ) : null}
               </TabButton>
+              {libraryActions && (
+                <TabButton id="library" tab={tab} onSelect={setTab} tabs={tabs}>
+                  <BooksIcon size={15} /> {t('app.tabs.library')}
+                  {state.library?.running ? (
+                    <span className="tab-badge live" aria-label={t('app.running')}>
+                      <Spinner size={11} />
+                    </span>
+                  ) : null}
+                </TabButton>
+              )}
             </div>
 
-            {/* both panels stay mounted, so each tab's aria-controls has a target */}
+            {/* every panel stays mounted, so each tab's aria-controls has a target */}
             <div
               className="side-body"
               role="tabpanel"
@@ -279,6 +293,24 @@ export function App({ api, initial }: { api: Api; initial?: State }) {
                 }}
               />
             </div>
+            {libraryActions && (
+              <div
+                className="side-body"
+                role="tabpanel"
+                id="panel-library"
+                aria-labelledby="tab-library"
+                tabIndex={0}
+                hidden={tab !== 'library'}
+              >
+                <LibraryPanel
+                  actions={libraryActions}
+                  status={state.library}
+                  visible={tab === 'library'}
+                  loadedURL={state.loaded ? state.url : ''}
+                  onLoad={load}
+                />
+              </div>
+            )}
 
             <DownloadDock
               state={state}
@@ -349,11 +381,14 @@ function TabButton({
   id,
   tab,
   onSelect,
+  tabs,
   children,
 }: {
   id: Tab;
   tab: Tab;
   onSelect: (t: Tab) => void;
+  /** The tabs shown, in order, which the arrow keys go through */
+  tabs: Tab[];
   children: React.ReactNode;
 }) {
   const on = id === tab;
@@ -370,7 +405,8 @@ function TabButton({
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
-          const next: Tab = id === 'options' ? 'activity' : 'options';
+          const at = tabs.indexOf(id);
+          const next = tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
           onSelect(next);
           document.getElementById(`tab-${next}`)?.focus();
         }
@@ -379,4 +415,23 @@ function TabButton({
       {children}
     </button>
   );
+}
+
+/** The Library tab's calls, null when the backend has none */
+function libraryActionsOf(api: Api): LibraryActions | null {
+  const { library, libraryAdd, libraryAddURL, librarySet, libraryRemove, libraryUpdate, libraryStop, libraryShowFile } =
+    api;
+  if (
+    !library ||
+    !libraryAdd ||
+    !libraryAddURL ||
+    !librarySet ||
+    !libraryRemove ||
+    !libraryUpdate ||
+    !libraryStop ||
+    !libraryShowFile
+  ) {
+    return null;
+  }
+  return { library, libraryAdd, libraryAddURL, librarySet, libraryRemove, libraryUpdate, libraryStop, libraryShowFile };
 }

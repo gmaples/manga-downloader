@@ -327,7 +327,8 @@ manga-downloader --series-folder --skip-existing -o ~/Manga "<series url>" all
 Windows, `~/.config/manga-downloader/` on Linux, `~/Library/Application
 Support/manga-downloader/` on macOS), or in the file given after it. Each series
 gets every chapter, into its own folder (`--series-folder`), skipping the files
-already there (`--skip-existing`). The command only reads the file.
+already there (`--skip-existing`). The command only reads the file; the
+app's [Library tab](app.md#library) adds, edits and removes its entries.
 
 ~~~yaml
 defaults:

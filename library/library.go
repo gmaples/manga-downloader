@@ -3,7 +3,8 @@
 // Package library reads series.yaml, the list of series the library command
 // and the app's Library tab keep up to date (issue #502): a defaults block
 // and a series list, each entry a url plus overrides named after the
-// command line's long flags. The library command only reads it.
+// command line's long flags. The library command only reads it; the app's
+// Library tab adds, changes and removes entries (see AddEntry).
 package library
 
 import (
@@ -26,6 +27,16 @@ import (
 
 // FileName is the library's file, next to gui.json
 const FileName = "series.yaml"
+
+// Path is the series.yaml next to the gui.json at prefsPath, "" when there's
+// no gui.json to sit next to
+func Path(prefsPath string) string {
+	if prefsPath == "" {
+		return ""
+	}
+
+	return filepath.Join(filepath.Dir(prefsPath), FileName)
+}
 
 // DefaultPath is the series.yaml of this user: next to the app's gui.json,
 // in the user's config folder (%AppData%\manga-downloader on Windows,
@@ -77,6 +88,34 @@ func (e Entry) Key() string {
 // key as written, "" when it has none)
 func EntryKey(url, language string) string {
 	return strings.TrimSpace(url) + "\x00" + strings.TrimSpace(language)
+}
+
+// Ref names one entry for a change to the file: its position in the series
+// list when it was read, and its Key, which must still be the key there. An
+// entry that moved since (a line added or taken out above it by hand) is
+// found by its key.
+type Ref struct {
+	At  int
+	Key string
+}
+
+// RefOf is the Ref of the at-th entry of f
+func (f *File) RefOf(at int) Ref {
+	return Ref{At: at, Key: f.Series[at].Key()}
+}
+
+// Locate is the position of the entry r names in f.Series, -1 when none
+func (f *File) Locate(r Ref) int {
+	if r.At >= 0 && r.At < len(f.Series) && f.Series[r.At].URL != "" && f.Series[r.At].Key() == r.Key {
+		return r.At
+	}
+	for i, e := range f.Series {
+		if e.URL != "" && e.Key() == r.Key {
+			return i
+		}
+	}
+
+	return -1
 }
 
 // File is a read series.yaml

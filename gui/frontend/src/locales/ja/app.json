@@ -4,7 +4,8 @@
   "tabs": {
     "label": "サイドパネル",
     "options": "オプション",
-    "activity": "アクティビティ"
+    "activity": "アクティビティ",
+    "library": "ライブラリ"
   },
   "download": "ダウンロード",
   "running": "実行中",
