@@ -776,12 +776,12 @@ func (s *Series) fetchChapter(ctx context.Context, lim downloader.Limiter, chap 
 
 // Dir is the folder the series' files are saved into: the output directory,
 // or with SeriesFolder the series' own folder inside it, named after its title
-// (packer.SanitizeDirname), or the one existing tagged folder of the series
-// (see SeriesFolderDir)
+// (packer.SanitizeDirname), tagged with its FolderLanguage or the one
+// existing tagged folder of the series (see SeriesFolderFor)
 func (s *Series) Dir() string {
 	if !s.settings.SeriesFolder {
 		return s.settings.OutputDir
 	}
 
-	return SeriesFolderDir(s.settings.OutputDir, s.Title)
+	return SeriesFolderFor(s.settings.OutputDir, s.Title, s.settings.FolderLanguage)
 }

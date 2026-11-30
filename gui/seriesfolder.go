@@ -8,14 +8,14 @@ import (
 )
 
 // runDir is the folder a run saves into: settings.OutputDir, or with
-// SeriesFolder the series' folder inside it (see core.SeriesFolderDir), the
+// SeriesFolder the series' folder inside it (see core.SeriesFolderFor), the
 // same folder core.Series.Dir names
 func runDir(settings *grabber.Settings, series *core.Series) string {
 	if !settings.SeriesFolder || series == nil {
 		return settings.OutputDir
 	}
 
-	return core.SeriesFolderDir(settings.OutputDir, series.Title)
+	return core.SeriesFolderFor(settings.OutputDir, series.Title, settings.FolderLanguage)
 }
 
 // Destination is the folder a run of the loaded series would save into, for

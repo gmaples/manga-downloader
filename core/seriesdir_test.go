@@ -4,6 +4,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -347,5 +348,88 @@ func TestWithOutputDirIsTheFolder(t *testing.T) {
 	}
 	if !site.Settings.SeriesFolder {
 		t.Error("the original settings lost SeriesFolder")
+	}
+}
+
+func TestCheckFolderLanguage(t *testing.T) {
+	tests := []struct {
+		in, want string
+		ok       bool
+	}{
+		{"", "", true},
+		{"none", "none", true},
+		{" None ", "none", true},
+		{"mul", "mul", true},
+		{"en", "en", true},
+		{"pt-br", "pt-BR", true},
+		{"uk", "uk", true},
+		{"English", "", false},
+		{"und", "", false},
+		{"en en", "", false},
+	}
+	for _, tt := range tests {
+		got, err := CheckFolderLanguage(tt.in)
+		if (err == nil) != tt.ok || got != tt.want {
+			t.Errorf("CheckFolderLanguage(%q) = %q, %v; want %q, ok %v", tt.in, got, err, tt.want, tt.ok)
+		}
+	}
+}
+
+// Validate normalises --folder-language and refuses one that isn't a tag
+func TestValidateFolderLanguage(t *testing.T) {
+	s := &grabber.Settings{Format: "cbz", JPEGQuality: 90, ConvertImages: "avif", FolderLanguage: "PT-br"}
+	if _, err := Validate(s); err != nil || s.FolderLanguage != "pt-BR" {
+		t.Errorf("Validate = %v, folder language %q; want pt-BR", err, s.FolderLanguage)
+	}
+	s.FolderLanguage = "Russian"
+	var serr *SettingError
+	if _, err := Validate(s); !errors.As(err, &serr) || serr.Setting != "folder-language" {
+		t.Errorf("Validate(Russian) = %v, want a folder-language error", err)
+	}
+}
+
+// a written folder language names the folder; none is the untagged one even
+// when a tagged one is there
+func TestSeriesFolderFor(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "T [ru]"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for lang, want := range map[string]string{"": "T [ru]", "none": "T", "en": "T [en]", "mul": "T [mul]"} {
+		if got := SeriesFolderFor(root, "T", lang); got != filepath.Join(root, want) {
+			t.Errorf("SeriesFolderFor(%q) = %q, want %q", lang, got, want)
+		}
+	}
+}
+
+// the three rules of the library's guess, after the written value: the
+// series' folder already there, else the guess, else none
+func TestGuessFolderLanguage(t *testing.T) {
+	tests := []struct {
+		name  string
+		title string
+		dirs  []string
+		want  string
+	}{
+		{"one tagged folder there", "Test Series", []string{"Test Series [uk]"}, "uk"},
+		{"the untagged folder there", "Test Series", []string{"Test Series", "Test Series [uk]"}, "none"},
+		{"nothing there: the guess", "Мы", nil, "ru"},
+		{"nothing there, nothing tells", "Test Series", nil, "none"},
+		{"two tagged folders: the guess", "Мы", []string{"Мы [uk]", "Мы [en]"}, "ru"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			site := newFakeSite(t, fakeChapter{number: 1, pages: 1})
+			series, root := newSeries(t, site, false)
+			series.Title = tt.title
+			for _, d := range tt.dirs {
+				if err := os.Mkdir(filepath.Join(root, d), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := series.GuessFolderLanguage(listed(site)); got != tt.want {
+				t.Errorf("GuessFolderLanguage = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

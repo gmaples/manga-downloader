@@ -73,6 +73,10 @@ type Settings struct {
 	// OutputDir (see core.Series.Dir), created when missing and reused by
 	// later runs
 	SeriesFolder bool
+	// FolderLanguage tags that folder's name, "Title [xx]", with "none" for
+	// no tag; "" reuses the one tagged folder of the series when there is one
+	// (see core.SeriesFolderFor). Only read with SeriesFolder.
+	FolderLanguage string
 	// Dedupe correlates the output folder before a download (see
 	// core.Series.Correlate): duplicate chapter files go to the trash and
 	// chapter numbers already there aren't downloaded. Implies SkipExisting.

@@ -327,6 +327,65 @@ guessed: with no such folder, or more than one, the folder is `<title>`.
 manga-downloader --series-folder --skip-existing -o ~/Manga "<series url>" all
 ~~~
 
+`--folder-language <tag>` names the folder's language tag yourself:
+`--folder-language ru` saves into `<title> [ru]`, `mul` stands for several
+languages, and `none` saves into `<title>` even when a tagged folder is
+there. It's read only with `--series-folder`, and a value that isn't a
+language tag (`English`) is refused before anything is fetched. The app has
+no control for it, as it never tags a one-off download.
+
+## Library
+
+`manga-downloader library` downloads what's missing of every series listed in
+`series.yaml`, next to the app's `gui.json` (`%AppData%\manga-downloader\` on
+Windows, `~/.config/manga-downloader/` on Linux, `~/Library/Application
+Support/manga-downloader/` on macOS), or in the file given after it. Each series
+gets every chapter, into its own folder (`--series-folder`), skipping the files
+already there (`--skip-existing`).
+
+~~~yaml
+defaults:
+  output-dir: J:\Manga   # a full path: ~ isn't expanded here
+  format: cbz
+series:
+  - url: https://mangadex.org/title/a1c7c817-4e59-43b7-9365-09675a149a6f/one-piece
+    language: en
+  - url: https://zenko.online/titles/1225
+    folder-language: uk   # written by the first run
+~~~
+
+- **Keys:** `defaults` and each entry take the long options of a download,
+  without the dashes (`output-dir`, `format`, `language`, `scanlator`,
+  `volumes`, `skip-pages`, `filename-template`, `bundle`, `series-folder`,
+  `folder-language` and the rest of the options table). An unknown key, or a
+  value of the wrong kind, stops the run before anything is fetched, naming
+  its line.
+- **Precedence:** an entry's keys win over the command line's flags, which win
+  over `defaults`. With no `output-dir` anywhere, `-o` (or its default, the
+  current folder) is used.
+- **Series folders:** on unless an entry or `defaults` says
+  `series-folder: false`, and the same for `skip-existing`.
+- **Folder language:** an entry with no `folder-language` gets one at its
+  first update, written into its entry, once. A folder of the series already
+  there gives it: its `[xx]`, or `none` for an untagged folder, so existing
+  files are found. Otherwise it's guessed from the chapters' languages, the
+  language filter, the site's languages, the page's declared language or the
+  title's letters, and `none` when nothing tells. A written value is never
+  changed. Writing that line is the only change made to the file: comments,
+  order and spacing stay.
+- **Failures:** a series that fails (the site down, a bad value) is reported,
+  and the next one goes on. The run ends with a summary of each series (saved,
+  already there, failed), and exit code 1 when anything failed.
+
+`library --list` prints each entry and the settings it would download with,
+saying where each came from, without downloading anything.
+
+~~~bash
+manga-downloader library
+manga-downloader library --list ~/my-series.yaml
+manga-downloader library --format epub
+~~~
+
 ## Skipping existing files
 
 `--skip-existing` leaves out a chapter, volume or bundle whose file is already
@@ -493,6 +552,7 @@ the check.
 | `--jpeg-quality`      |       | JPEG quality of re-encoded pages (1-100); lower shrinks JPEG pages more | `90`           |
 | `--skip-pages`        |       | Pages to exclude from every chapter (`-1` is the last)         | none           |
 | `--series-folder`     |       | Save each series in a folder named after it inside the output folder | off      |
+| `--folder-language`   |       | With `--series-folder`, tag that folder `<title> [tag]` (`mul`, or `none` for no tag) | none |
 | `--skip-existing`     |       | Skip chapters, volumes or bundles already in the output folder | off            |
 | `--dedupe`            |       | Move duplicate chapter files to the trash first, and skip chapter numbers already there (implies `--skip-existing`) | off            |
 | `--age`               |       | Refuse titles a site rates above this age: `16` or `18`        | off            |
