@@ -21,6 +21,41 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v26.0.0-series-folders.55 (2026-11-30): Library mode review fixes
+
+Branch `fork-library-3-app` (PR #52), after PR #45 was merged into master and
+up the library branches. Greg's answers to the Library mode review.
+
+- **Second language, own folder:** the folder language guess takes the
+  series' own language first, so the same title in another language gets
+  its own `Title [xx]` folder instead of the first one's. An untagged folder
+  is kept only when it already holds this series' files. The line is
+  written into the entry being updated, so one url listed in two languages
+  gets a value in each entry.
+- **A bad entry fails alone:** a typo or a value of the wrong kind fails
+  that entry, with its line; the others update. The app shows the problem
+  in the window's language, and the edit form can empty a typo's key.
+- **Restart and resume:** a library update's Restart in Activity, and a
+  library series from the last session (history.txt's `library: yes`), go
+  through the library with the entry's settings and folder; the next start
+  doesn't ready a library series for Download.
+- **Pacing files:** library updates read `site-rate-limits.txt`,
+  `site-parallel.txt` and `site-mirrors.txt` from the app's output folder,
+  like one-off downloads.
+- **Edit form:** Save writes only the keys changed, so a value written while
+  the form was open stays.
+- **Ukrainian:** папка, заблокований, параметри, counters number-first;
+  `docs/uk/app.md` has a Library section; the glossary has its terms.
+- **Translated errors:** the common file and settings mistakes
+  (`errors.library.*`, in all five languages).
+- **All-locked series:** no guess and no write until a chapter can be read.
+- **Quoting and edges:** a value with an apostrophe is written in single
+  quotes with the apostrophe doubled; a backslash error in double quotes
+  explains how to write a Windows path; `skip-existing: false`, the same url
+  and language twice, and a second YAML document are refused; an empty
+  `folder-language:` is filled in place; the CLI applies `browser-visible`.
+- **Dependency:** `go.yaml.in/yaml/v3` replaces `gopkg.in/yaml.v3`.
+
 ## v26.0.0-series-folders.54 (2026-11-29): the Library tab
 
 Branch `fork-library-3-app`, on build 53's branch. Step 4 of the Library mode
