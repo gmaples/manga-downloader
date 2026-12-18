@@ -21,6 +21,13 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v29.0.0-series-folders.60 (2026-12-18): Library side panel, macOS
+
+Build 59 plus one fix: the Library view's side panel (Defaults, with the
+library's download folder, and Activity) showed as a thin empty strip, since
+the fork's resizable side panel adds a column the Library view doesn't fill.
+The side panel now always takes the last column. Built for macOS on Greg's Mac.
+
 ## v29.0.0-series-folders.59 (2026-12-18): log file on a first launch, macOS
 
 Build 58 plus one fix: the app makes its config folder before it opens

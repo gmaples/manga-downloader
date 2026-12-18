@@ -588,6 +588,12 @@ code,
   }
 }
 
+/* the side panel always takes the last column: the Library view has no
+   splitter, so without this its panel would fall into the splitter's column */
+.workspace > .side {
+  grid-column: 3;
+}
+
 .panel,
 .side {
   display: flex;
