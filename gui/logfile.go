@@ -27,8 +27,12 @@ func logFilePath(prefsPath string) string {
 }
 
 // openLogFile opens path for appending, moving a file past logFileMax to
-// log-old.txt first
+// log-old.txt first. Its folder is made when it's missing, as on a first
+// launch, before anything else has been saved next to gui.json.
 func openLogFile(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
 	if fi, err := os.Stat(path); err == nil && fi.Size() > logFileMax {
 		if err := os.Rename(path, filepath.Join(filepath.Dir(path), logOldName)); err != nil {
 			return nil, err

@@ -50,10 +50,35 @@ func TestLogFileRollsOver(t *testing.T) {
 	}
 }
 
+// a first launch has no config folder yet: the log file makes it
+func TestLogFileMakesItsFolder(t *testing.T) {
+	c := NewController(defaultSettings(), func() {})
+	path := filepath.Join(t.TempDir(), "missing", "dir", logFileName)
+	c.SetLogFile(path)
+	c.mu.Lock()
+	open := c.logFile != nil
+	if open {
+		c.logFile.Close()
+		c.logFile = nil
+	}
+	c.mu.Unlock()
+	if !open {
+		t.Fatalf("no log file, log %+v", c.log)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // a log file that can't be opened is said in the log, which carries on
 func TestLogFileThatCantOpen(t *testing.T) {
 	c := NewController(defaultSettings(), func() {})
-	c.SetLogFile(filepath.Join(t.TempDir(), "missing", "dir", logFileName))
+	// the folder would have to be made under a file, which fails
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.SetLogFile(filepath.Join(blocker, "dir", logFileName))
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.logFile != nil || len(c.log) != 1 || !strings.Contains(c.log[0].Text, "isn't saved to a file") {
