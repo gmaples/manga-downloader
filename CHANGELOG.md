@@ -21,6 +21,14 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v29.0.0-series-folders.63 (2026-12-18): Series folders on for everyone, macOS
+
+Build 62 plus: an "off" for *Series folders* that builds 58 to 62 saved in
+`gui.json` turns on once at the next start (Greg, 2026-12-18: "series
+folders must default to ON"). From this build `gui.json` carries
+`seriesFolderDefaultOn`, so an off chosen and saved afterwards stays off.
+Built for macOS on Greg's Mac.
+
 ## v29.0.0-series-folders.62 (2026-12-18): reimanga.net, macOS
 
 Build 61 plus a reader for reimanga.net. Its chapter pages hold no images:

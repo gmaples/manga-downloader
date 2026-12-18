@@ -81,6 +81,10 @@ type guiFile struct {
 	OptionsDTO
 	PrefsDTO
 	OptionsVersion int `json:"optionsVersion"`
+	// SeriesFolderDefaultOn marks a file saved since the fork turned Series
+	// folders on by default (build 63): builds 58 to 62 saved an "off" the
+	// user never chose, which a file without the mark has turned on once
+	SeriesFolderDefaultOn bool `json:"seriesFolderDefaultOn"`
 }
 
 // defaultPrefs are the preferences of a first run, and of any key gui.json leaves out
@@ -292,10 +296,16 @@ func loadOptions(path string, s *grabber.Settings) error {
 		// the fork's Series folders switch, before it took elboletaire's
 		// --series-folder: a file from then has no seriesFolder, so its value
 		// carries over, off included (the default is on now)
-		SeriesFolders *bool `json:"seriesFolders"`
-		SeriesFolder  *bool `json:"seriesFolder"`
+		SeriesFolders         *bool `json:"seriesFolders"`
+		SeriesFolder          *bool `json:"seriesFolder"`
+		SeriesFolderDefaultOn bool  `json:"seriesFolderDefaultOn"`
 	}
 	_ = json.Unmarshal(data, &legacy)
+	// a seriesFolder saved without the fork's mark is from builds 58 to 62,
+	// which saved off as the default: on once (see guiFile)
+	if legacy.SeriesFolder != nil && !legacy.SeriesFolderDefaultOn {
+		o.SeriesFolder = true
+	}
 	if legacy.SeriesFolder == nil && legacy.SeriesFolders != nil {
 		o.SeriesFolder = *legacy.SeriesFolders
 	}
@@ -388,7 +398,7 @@ func saveOptions(path string, o OptionsDTO, p PrefsDTO) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(guiFile{OptionsDTO: o, PrefsDTO: p, OptionsVersion: optionsVersion}, "", "  ")
+	data, err := json.MarshalIndent(guiFile{OptionsDTO: o, PrefsDTO: p, OptionsVersion: optionsVersion, SeriesFolderDefaultOn: true}, "", "  ")
 	if err != nil {
 		return err
 	}

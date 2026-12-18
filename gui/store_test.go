@@ -560,9 +560,13 @@ func TestSeriesFolderDefaultAndLegacy(t *testing.T) {
 		{"no key", `{"format":"cbz"}`, true},
 		{"legacy on", `{"seriesFolders":true}`, true},
 		{"legacy off", `{"seriesFolders":false}`, false},
-		{"saved off", `{"seriesFolder":false}`, false},
-		{"saved off beats legacy on", `{"seriesFolder":false,"seriesFolders":true}`, false},
+		// builds 58 to 62 saved off without the mark: on once
+		{"saved off by builds 58-62", `{"seriesFolder":false}`, true},
+		{"saved off by builds 58-62, legacy off", `{"seriesFolder":false,"seriesFolders":false}`, true},
 		{"saved on", `{"seriesFolder":true}`, true},
+		// a file saved since keeps the user's off
+		{"saved off with the mark", `{"seriesFolder":false,"seriesFolderDefaultOn":true}`, false},
+		{"saved on with the mark", `{"seriesFolder":true,"seriesFolderDefaultOn":true}`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "gui.json")
@@ -579,5 +583,22 @@ func TestSeriesFolderDefaultAndLegacy(t *testing.T) {
 				t.Errorf("SeriesFolder %v, want %v", s.SeriesFolder, tc.want)
 			}
 		})
+	}
+}
+
+// A file saved now carries the mark, so the user's off survives a restart
+func TestSeriesFolderOffSurvivesSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gui.json")
+	s := defaultSettings()
+	s.SeriesFolder = false
+	if err := saveOptions(path, optionsOf(*s), defaultPrefs()); err != nil {
+		t.Fatal(err)
+	}
+	got := defaultSettings()
+	if err := loadOptions(path, got); err != nil {
+		t.Fatal(err)
+	}
+	if got.SeriesFolder {
+		t.Error("an off saved by this build came back on")
 	}
 }
