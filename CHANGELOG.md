@@ -21,6 +21,14 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v29.0.0-series-folders.61 (2026-12-18): Series folders on by default, macOS
+
+Build 60 plus: the app's *Series folders* starts on (Greg, 2026-12-18). A
+`gui.json` that saved it keeps its value, and one from before build 58 keeps
+the fork's old `seriesFolders` value, off included. The command line's
+`--series-folder` still starts off, as upstream's. Built for macOS on Greg's
+Mac.
+
 ## v29.0.0-series-folders.60 (2026-12-18): Library side panel, macOS
 
 Build 59 plus one fix: the Library view's side panel (Defaults, with the

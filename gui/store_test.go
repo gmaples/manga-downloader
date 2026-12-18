@@ -545,3 +545,39 @@ func TestLoadPrefsPaneSizes(t *testing.T) {
 		t.Errorf("loaded pane sizes %d, %d, want 420, 0", got.SideWidth, got.LogHeight)
 	}
 }
+
+// the fork starts Series folders on; a gui.json from before the merge keeps
+// its seriesFolders value, off included, and a saved seriesFolder wins
+func TestSeriesFolderDefaultAndLegacy(t *testing.T) {
+	if !defaultSettings().SeriesFolder {
+		t.Fatal("Series folders is off by default, want on")
+	}
+	for _, tc := range []struct {
+		name, file string
+		want       bool
+	}{
+		{"no file", "", true},
+		{"no key", `{"format":"cbz"}`, true},
+		{"legacy on", `{"seriesFolders":true}`, true},
+		{"legacy off", `{"seriesFolders":false}`, false},
+		{"saved off", `{"seriesFolder":false}`, false},
+		{"saved off beats legacy on", `{"seriesFolder":false,"seriesFolders":true}`, false},
+		{"saved on", `{"seriesFolder":true}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "gui.json")
+			if tc.file != "" {
+				if err := os.WriteFile(path, []byte(tc.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s := defaultSettings()
+			if err := loadOptions(path, s); err != nil {
+				t.Fatal(err)
+			}
+			if s.SeriesFolder != tc.want {
+				t.Errorf("SeriesFolder %v, want %v", s.SeriesFolder, tc.want)
+			}
+		})
+	}
+}

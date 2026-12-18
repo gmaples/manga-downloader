@@ -178,6 +178,9 @@ func defaultSettings() *grabber.Settings {
 		FilenameTemplate: packer.FilenameTemplateDefault,
 		OutputDir:        defaultOutputDir(),
 		Age:              grabber.AgeAdult,
+		// the fork's choice (Greg, 2026-12-18): each series in its own folder
+		// unless turned off; upstream and the CLI start it off
+		SeriesFolder: true,
 	}
 }
 
@@ -287,12 +290,14 @@ func loadOptions(path string, s *grabber.Settings) error {
 		PackAs         *string `json:"packAs"`
 		OptionsVersion int     `json:"optionsVersion"`
 		// the fork's Series folders switch, before it took elboletaire's
-		// --series-folder: on, it turns his on
-		SeriesFolders bool `json:"seriesFolders"`
+		// --series-folder: a file from then has no seriesFolder, so its value
+		// carries over, off included (the default is on now)
+		SeriesFolders *bool `json:"seriesFolders"`
+		SeriesFolder  *bool `json:"seriesFolder"`
 	}
 	_ = json.Unmarshal(data, &legacy)
-	if legacy.SeriesFolders {
-		o.SeriesFolder = true
+	if legacy.SeriesFolder == nil && legacy.SeriesFolders != nil {
+		o.SeriesFolder = *legacy.SeriesFolders
 	}
 	if legacy.PackAs == nil && legacy.Bundle != nil {
 		o.PackAs = PackChapters

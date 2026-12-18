@@ -51,7 +51,8 @@ v29.0.0-series-folders.58.
 Since build 58, series folders come from upstream: its *Series folders*
 switch and `--series-folder` flag replace the fork's earlier *Series folders*
 and *Guess language* switches, and a `gui.json` with the old
-`seriesFolders: true` turns the switch on.
+`seriesFolders: true` turns the switch on. In the app it starts on (the
+command line's `--series-folder` still starts off).
 
 What this fork adds:
 

@@ -257,13 +257,13 @@ describe('Series folders', () => {
     return at < 0 ? '' : (markup.slice(at).match(/<input[^>]*>/) ?? [''])[0];
   }
 
-  it('sits in the save group above skip existing, off by default, with its hint', async () => {
+  it('sits in the save group above skip existing, on by default, with its hint', async () => {
     const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
     const markup = options(base);
     expect(markup).toContain(en('options.seriesFolder.hint').replace("'", '&#x27;'));
     expect(markup.indexOf('>Series folders<')).toBeGreaterThan(markup.indexOf('id="opt-save"'));
     expect(markup.indexOf('>Series folders<')).toBeLessThan(markup.indexOf('>Skip existing files<'));
-    expect(seriesFolderInput(markup)).not.toMatch(/checked=""/);
+    expect(seriesFolderInput(markup)).toMatch(/checked=""/);
   });
 
   it('is checked when the option is on, and locked while a series loads, not while a group runs', async () => {

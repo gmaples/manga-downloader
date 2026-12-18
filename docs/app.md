@@ -72,7 +72,7 @@ button, *Load* and *Settings*. (To open on the full window instead, turn off
    </picture>
 
 4. **Set the options** in the *Options* tab: the folder the files go to (the
-   app creates it if it's missing), *Series folders* (each series goes in a
+   app creates it if it's missing), *Series folders* (on by default in this fork, while the command line's `--series-folder` starts off; each series goes in a
    folder named after it, inside the folder, the same one each time), *Skip
    existing files* (chapters already in the folder aren't downloaded again),
    *Age check* with *I am over* 16 or 18 (titles a site rates above that age
