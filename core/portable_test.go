@@ -53,7 +53,7 @@ func TestPortableNamesOnDisk(t *testing.T) {
 
 	for i, title := range hostileTitles {
 		for _, lang := range []string{"", "zh-Hant"} {
-			dir := SeriesDir(root, title, lang)
+			dir := taggedSeriesDir(root, title, lang)
 			name := filepath.Base(dir)
 			if filepath.Dir(dir) != root {
 				t.Errorf("title %d: %q is not one folder inside the root", i, dir)

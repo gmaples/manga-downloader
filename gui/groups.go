@@ -450,7 +450,7 @@ func (c *Controller) endPassLocked(g *group, s *Summary, n, saved int, file stri
 		if g.bundle != nil {
 			g.bundle.setReason(m)
 		}
-		c.appendMsgLocked(LogInfo, msg("log.exists", map[string]any{"name": file}))
+		c.appendLogLocked(LogInfo, fmt.Sprintf("skipping %s: it's already in the folder", file))
 	case err != nil:
 		s.Err = err
 		m := msg("log.packingBundle", map[string]any{"reason": err.Error()})
@@ -498,7 +498,7 @@ func (c *Controller) cancelGroups(pick func(*group) bool) {
 		}
 	}
 	if len(cancels) > 0 {
-		c.appendMsgLocked(LogInfo, msg("log.cancelling", nil))
+		c.appendLogLocked(LogInfo, "Cancelling: chapters already downloading will finish, no new ones start")
 	}
 	c.mu.Unlock()
 	if len(cancels) == 0 {

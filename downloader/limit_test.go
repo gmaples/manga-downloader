@@ -180,7 +180,7 @@ func TestFetchFile_429DoesntCountAsATry(t *testing.T) {
 	t.Cleanup(func() { notice.SetHandler(nil) })
 	lim := ratelimit.Open(t.TempDir(), nil, nil).Site("example.com")
 
-	f, err := fetchFile(context.Background(), ghttp.RequestParams{URL: server.URL + "/1"}, 1, 1, nil, nil, false, lim)
+	f, err := fetchFile(context.Background(), context.Background(), ghttp.RequestParams{URL: server.URL + "/1"}, 1, 1, nil, nil, lim)
 	if err != nil || string(f.Data) != "page" {
 		t.Fatalf("got %v, %v", f, err)
 	}

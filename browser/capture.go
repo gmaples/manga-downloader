@@ -13,6 +13,13 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
+// APIResponse is a network response captured while rendering a page (its URL
+// and raw body). Upstream dropped it with GetAPIResponses; Capture keeps it.
+type APIResponse struct {
+	URL  string
+	Body string
+}
+
 // Snapshot is what Capture saw of a page
 type Snapshot struct {
 	// HTML is the page once its scripts ran and it was scrolled to the bottom

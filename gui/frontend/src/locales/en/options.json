@@ -8,22 +8,13 @@
     "notSet": "Not set",
     "browse": "Browse…"
   },
-  "seriesFolders": {
+  "seriesFolder": {
     "label": "Series folders",
-    "hint": "Saves each series in its own folder, named after the series, inside the folder above. Run it again and the same folder is used."
-  },
-  "guessLanguage": {
-    "label": "Guess language",
-    "hint": "Adds the language to the series folder's name, as [en] or [ru], only when it's known: the chapters' own language, the language filter (when the site offers languages), the site's only language, the language the site's page declares (when the title is written in its script), or letters used by one language alone (Ukrainian Ї Є Ґ, Russian Ы Э Ъ, kana, Hangul). Mixed languages are [mul]; otherwise no tag is added. Needs Series folders."
+    "hint": "Each series goes in a folder named after it inside the output folder, the same one each time."
   },
   "skipExisting": {
     "label": "Skip existing files",
     "hint": "Files already in the folder aren't downloaded again. To download a broken file again, delete it first."
-  },
-  "age": {
-    "label": "Age check",
-    "over": "I am over",
-    "hint": "Titles a site rates above your age aren't loaded. Off, every title loads. Sites that publish a rating are checked; for now that's zenko.online and senkuro.com."
   },
   "format": {
     "label": "Format",
@@ -58,9 +49,10 @@
     "convert": "Convert to JPEG",
     "avif": "AVIF",
     "webp": "WebP",
-    "convertHint": "Most e-readers can't open AVIF; WebP is unreliable on e-ink.",
-    "avifEpub": "Always on for EPUB: readers can't show AVIF.",
-    "convertPdf": "Always on for PDF: PDFs can't embed AVIF or WebP.",
+    "svg": "SVG",
+    "convertHint": "Most e-readers can't open AVIF or SVG pages; WebP is unreliable on e-ink.",
+    "avifEpub": "Always on for EPUB: readers can't show AVIF or SVG pages.",
+    "convertPdf": "Always on for PDF: PDFs can't embed AVIF, WebP or SVG.",
     "compress": {
       "label": "Compress pages",
       "hint": "Saves pages as JPEG when that makes them smaller. JPEG pages only shrink at a lower JPEG quality, set under Advanced."
@@ -79,6 +71,23 @@
   "advanced": {
     "title": "Advanced"
   },
+  "concurrency": {
+    "chapters": {
+      "label": "Chapters at once",
+      "hint": "From 1 to 5: how many chapters download at the same time."
+    },
+    "pages": {
+      "label": "Pages at once",
+      "hint": "From 1 to 10: how many pages of a chapter download at the same time."
+    }
+  },
+  "retry": {
+    "label": "Retries",
+    "hint": "From 0 to 3: how many times a page that fails is tried again. 0 never retries."
+  },
+  "count": {
+    "invalid": "Enter a whole number from {{min}} to {{max}}."
+  },
   "template": {
     "label": "Filename template",
     "hint": "Uses <code>{{series}}</code>, <code>{{number}}</code>, <code>{{title}}</code>, <code>{{siteTitle}}</code>, <code>{{group}}</code>, <code>{{volume}}</code> and <code>{{version}}</code>; <code>{{padded}}</code> zero-pads a number. Left as is, volumes are named <code>{{volumeName}}</code>, or <code>{{volumeGroupName}}</code> when their chapters share a group.",
@@ -91,5 +100,10 @@
   },
   "folder": {
     "dialogTitle": "Choose the output folder"
+  },
+  "age": {
+    "label": "Age check",
+    "over": "I am over",
+    "hint": "Titles a site rates above your age aren't loaded. Off, every title loads. Sites that publish a rating are checked; for now that's zenko.online and senkuro.com."
   }
 }

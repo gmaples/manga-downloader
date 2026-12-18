@@ -4,8 +4,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import i18next from 'i18next'
 import { defineConfig, type Plugin } from 'vite'
-import { localizeScreenshots } from './build/screenshots.ts'
+import { dropMissingShots, localizeScreenshots } from './build/screenshots.ts'
 import { parseSites, renderSites } from './build/sites.ts'
+import { switcher } from './build/switcher.ts'
 import { themeScript } from './src/theme.ts'
 import { LANG_INFO, LANGS, type Lang } from './src/lang.ts'
 import { fetchStats, renderStats, softwareVersion, type Stats } from './build/stats.ts'
@@ -42,28 +43,13 @@ const readLocale = (lang: Lang) => JSON.parse(readFileSync(path.join(localesDir,
 const escapeAttr = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
-/** index.html is the English page; <lang>/index.html are stubs rendered from it. */
+/** index.html (the root) and en/index.html are English; en/, es/, ca/ and ja/index.html are stubs rendered from index.html. */
 function pageLang(filename: string): Lang {
   const rel = path.relative(root, filename).split(path.sep).join('/')
+  if (rel === 'index.html') return 'en'
   const lang = LANGS.find((l) => `${LANG_INFO[l].path}index.html` === rel)
   if (!lang) throw new Error(`site-data: no language for ${rel}`)
   return lang
-}
-
-/** Hidden banners, one per other language: main.ts shows the one matching the visitor's preferred language. */
-function banners(lang: Lang, t: (key: string) => string): string {
-  return LANGS.filter((l) => l !== lang)
-    .map((l) => {
-      const text = t(`languageBanner.${l}.text`)
-      return (
-        `<aside class="lang-banner" lang="${l}" data-lang-banner="${l}" aria-label="${escapeAttr(text)}" hidden>` +
-        `<p>${text} <a href="${base}${LANG_INFO[l].path}">${t(`languageBanner.${l}.link`)}</a></p>` +
-        `<button type="button" class="lang-banner-close" data-lang-banner-close aria-label="${escapeAttr(t(`languageBanner.${l}.close`))}">` +
-        '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' +
-        '</button></aside>'
-      )
-    })
-    .join('')
 }
 
 function alternates(): string {
@@ -76,16 +62,6 @@ function ogAlternates(lang: Lang): string {
   return LANGS.filter((l) => l !== lang)
     .map((l) => `<meta property="og:locale:alternate" content="${LANG_INFO[l].ogLocale}" />`)
     .join('\n    ')
-}
-
-function switcher(lang: Lang): string {
-  return LANGS.map((l) => {
-    const current = l === lang ? ' aria-current="page"' : ''
-    return (
-      `<a href="${base}${LANG_INFO[l].path}" hreflang="${l}" lang="${l}" data-lang="${l}"${current}>` +
-      `<span aria-hidden="true">${l.toUpperCase()}</span><span class="visually-hidden">${LANG_INFO[l].name}</span></a>`
-    )
-  }).join('')
 }
 
 function sitemap(): string {
@@ -146,14 +122,14 @@ async function renderPage(html: string, lang: Lang): Promise<string> {
   const softwareLine = version ? `"softwareVersion": ${JSON.stringify(version)},` : ''
 
   // Function replacers, so a "$" in the inserted text is never a replacement pattern.
-  // Translated screenshots where their WebP exists, else the English one.
-  return localizeScreenshots(html, lang, (url) => existsSync(path.join(root, url)))
+  // Translated screenshots where their WebP exists, else the English one; a shot not taken yet is left out.
+  const shotExists = (url: string) => existsSync(path.join(root, url))
+  return localizeScreenshots(dropMissingShots(html, shotExists), lang, shotExists)
     .replace('<!-- theme:init -->', () => themeScript())
     .replace('<!-- fonts:ja -->', () => (lang === 'ja' ? '<link rel="stylesheet" href="/src/japanese-fonts.css" />' : ''))
     .replace('<!-- i18n:alternates -->', () => alternates())
     .replace('<!-- i18n:og-alternates -->', () => ogAlternates(lang))
-    .replace('<!-- i18n:switcher -->', () => switcher(lang))
-    .replace('<!-- i18n:banners -->', () => banners(lang, (key) => t(key)))
+    .replace('<!-- i18n:switcher -->', () => switcher(lang, base))
     .replace('<!-- i18n:runtime -->', () => `<script type="application/json" id="i18n-runtime">${runtime}</script>`)
     .replace('<!-- release:data -->', () => (releaseData ? `<script type="application/json" id="latest-release">${releaseData}</script>` : ''))
     .replace('<!-- sites:list -->', () => renderSites(sites, badge, verified, lang, notes))
@@ -199,10 +175,7 @@ function notFoundPage(stylesheet: string): string {
       <h1>Page not found</h1>
       <p class="lede">This page doesn't exist or has moved. Pick a language to start again.</p>
       <ul class="not-found-links">
-        <li><a href="${base}">English</a></li>
-        <li><a href="${base}es/" lang="es">Español</a></li>
-        <li><a href="${base}ca/" lang="ca">Català</a></li>
-        <li><a href="${base}ja/" lang="ja">日本語</a></li>
+        ${LANGS.map((l) => `<li><a href="${base}${LANG_INFO[l].path}" lang="${l}">${LANG_INFO[l].name}</a></li>`).join('\n        ')}
       </ul>
     </main>
   </body>
@@ -276,7 +249,8 @@ function siteData(): Plugin[] {
         order: 'pre',
         async handler(html, ctx) {
           const lang = pageLang(ctx.filename)
-          return renderPage(lang === 'en' ? html : readFileSync(templatePath, 'utf8'), lang)
+          // The root page is index.html itself; the stubs (en/ included) render from the same template.
+          return renderPage(ctx.filename === templatePath ? html : readFileSync(templatePath, 'utf8'), lang)
         },
       },
     },
@@ -363,9 +337,12 @@ export default defineConfig({
     // Never inline assets as data: URIs. Firefox doesn't render the SVG data:
     // URI in the dark <picture> source, so the hero mascot disappeared there.
     assetsInlineLimit: 0,
-    // One page per language; es/, ca/ and ja/ index.html are stubs rendered from index.html.
+    // One page per language: index.html is the root (the English page, canonical at /en/); en/, es/, ca/ and ja/ are stubs.
     rolldownOptions: {
-      input: Object.fromEntries(LANGS.map((l) => [l, path.join(root, LANG_INFO[l].path, 'index.html')])),
+      input: {
+        index: path.join(root, 'index.html'),
+        ...Object.fromEntries(LANGS.map((l) => [l, path.join(root, LANG_INFO[l].path, 'index.html')])),
+      },
     },
   },
   test: {

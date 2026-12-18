@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/elboletaire/manga-downloader/http"
+	"github.com/elboletaire/manga-downloader/notice"
 )
 
 // senkuroApi is Senkuro's GraphQL endpoint, the one its own pages call. A var
@@ -24,6 +26,9 @@ const senkuroSite = "https://senkuro.com/"
 // cursor that never ends can't loop forever
 const senkuroMaxPages = 200
 
+// Senkuro is a grabber for senkuro.com. Its pages are a Vue app whose
+// chapter list shows the first 100 chapters only; the api pages through all
+// of them.
 // senkuroRatings are the site's age ratings as minimum ages
 var senkuroRatings = map[string]int{
 	"GENERAL":      0,
@@ -32,24 +37,21 @@ var senkuroRatings = map[string]int{
 	"EXPLICIT":     18,
 }
 
-// Senkuro is a grabber for senkuro.com. Its pages are a Vue app whose
-// chapter list shows the first 100 chapters only; the api pages through all
-// of them.
 type Senkuro struct {
 	*Grabber
 	title    string
-	ageLimit int
 	branches []senkuroBranch
-}
-
-type senkuroBranch struct {
-	ID   string `json:"id"`
-	Lang string `json:"lang"`
+	ageLimit int
 }
 
 // AgeLimit is the title's age rating (0, 12, 16 or 18), once FetchTitle read it
 func (s *Senkuro) AgeLimit() int {
 	return s.ageLimit
+}
+
+type senkuroBranch struct {
+	ID   string `json:"id"`
+	Lang string `json:"lang"`
 }
 
 func NewSenkuro(g *Grabber) *Senkuro {
@@ -62,13 +64,12 @@ type SenkuroChapter struct {
 	Chapter
 }
 
-// senkuroURLRe matches a series URL, its chapter list
-// (/manga/{slug}/chapters) and a reader URL
-// (/manga/{slug}/chapters/{chapter slug}/pages/1), so a pasted chapter link
-// loads the whole series
+// senkuroURLRe matches a series, chapter list or reader URL, so a pasted
+// chapter link loads the whole series
 var senkuroURLRe = regexp.MustCompile(`^https?://(?:www\.)?senkuro\.com/manga/([^/?#]+)`)
 
-// Test returns true for a senkuro.com series or reader URL
+// Test returns true for a senkuro.com series or reader URL. It matches by
+// domain: the site is a single API, so identifying a page isn't worth a fetch.
 func (s *Senkuro) Test() (bool, error) {
 	return senkuroURLRe.MatchString(s.URL), nil
 }
@@ -96,7 +97,7 @@ func senkuroQuery(query string, variables map[string]any, out any) error {
 		Headers: map[string]string{"Content-Type": "application/json"},
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("senkuro api: %w", err)
 	}
 
 	feed := struct {
@@ -106,20 +107,34 @@ func senkuroQuery(query string, variables map[string]any, out any) error {
 		} `json:"errors"`
 	}{}
 	if err = json.Unmarshal([]byte(text), &feed); err != nil {
-		return err
+		return fmt.Errorf("senkuro api: %w", err)
 	}
 	if len(feed.Errors) > 0 {
 		return fmt.Errorf("senkuro api: %s", feed.Errors[0].Message)
 	}
-	return json.Unmarshal(feed.Data, out)
+	if len(feed.Data) == 0 || string(feed.Data) == "null" {
+		return fmt.Errorf("senkuro api: no data")
+	}
+	if err = json.Unmarshal(feed.Data, out); err != nil {
+		return fmt.Errorf("senkuro api: %w", err)
+	}
+	return nil
 }
 
 const senkuroMangaQuery = `query($slug: String!) { manga(slug: $slug) { id slug rating ` +
-	`titles { lang content } originalName { lang content } branches { id lang primaryBranch } } }`
+	`titles { lang content } originalName { lang content } branches { id lang } } }`
 
 type senkuroName struct {
 	Lang    string `json:"lang"`
 	Content string `json:"content"`
+}
+
+// senkuroChapterRe matches the path of a chapter or reader link, capturing the chapter slug
+var senkuroChapterRe = regexp.MustCompile(`^/manga/[^/]+/chapters/([^/]+)`)
+
+// LinkedID returns the chapter slug a chapter or reader link names, "" for a series link
+func (s *Senkuro) LinkedID() string {
+	return submatch(senkuroChapterRe, s.pastedURL().Path, 1)
 }
 
 // FetchTitle fetches and returns the series' title: its Russian one, else its
@@ -135,10 +150,10 @@ func (s *Senkuro) FetchTitle() (string, error) {
 
 	feed := struct {
 		Manga *struct {
-			Rating       string          `json:"rating"`
 			Titles       []senkuroName   `json:"titles"`
 			OriginalName *senkuroName    `json:"originalName"`
 			Branches     []senkuroBranch `json:"branches"`
+			Rating       string          `json:"rating"`
 		} `json:"manga"`
 	}{}
 	if err = senkuroQuery(senkuroMangaQuery, map[string]any{"slug": slug}, &feed); err != nil {
@@ -147,11 +162,11 @@ func (s *Senkuro) FetchTitle() (string, error) {
 	if feed.Manga == nil {
 		return "", fmt.Errorf("senkuro has no series %q", slug)
 	}
+	s.branches = feed.Manga.Branches
 	s.ageLimit = senkuroRatings[feed.Manga.Rating]
 	if err = s.Settings.AgeAllows(s.ageLimit); err != nil {
 		return "", err
 	}
-	s.branches = feed.Manga.Branches
 
 	names := map[string]string{}
 	for _, t := range feed.Manga.Titles {
@@ -185,10 +200,20 @@ type senkuroChapterNode struct {
 	} `json:"teams"`
 }
 
-// FetchChapters returns every chapter of every branch (a branch is one
+// LanguageOptions lists the languages of the series' branches. Valid after
+// FetchTitle, which reads them.
+func (s *Senkuro) LanguageOptions() FilterOptions {
+	var values []string
+	for _, b := range s.branches {
+		values = append(values, strings.ToLower(b.Lang))
+	}
+	return FilterOptions{Values: uniqueValues(values), All: true}
+}
+
+// FetchChapters returns every chapter of the wanted branches (a branch is one
 // language's translation), walking the api's pages of 100
 func (s *Senkuro) FetchChapters() (chapters Filterables, errs []error) {
-	// the title carries the age rating and the branches
+	// the title carries the branches
 	if _, err := s.FetchTitle(); err != nil {
 		return nil, []error{err}
 	}
@@ -196,12 +221,22 @@ func (s *Senkuro) FetchChapters() (chapters Filterables, errs []error) {
 		return nil, []error{fmt.Errorf("senkuro lists no translation of this series")}
 	}
 
+	want := strings.ToLower(s.Settings.Language)
+	if want != "" && want != FilterAll {
+		options := s.LanguageOptions()
+		if !slices.Contains(options.Values, want) {
+			return nil, []error{&UnavailableFilterError{Filter: "language", Value: s.Settings.Language, Available: options.Values}}
+		}
+	}
 	for _, b := range s.branches {
 		lang := strings.ToLower(b.Lang)
+		if want != "" && want != FilterAll && lang != want {
+			continue
+		}
 		after := ""
 		for page := 0; ; page++ {
 			if page == senkuroMaxPages {
-				errs = append(errs, fmt.Errorf("branch %s: stopped after %d pages of chapters", b.ID, page))
+				notice.Warn("branch %s: stopped after %d pages of chapters, the list may be incomplete", b.ID, page)
 				break
 			}
 			feed := struct {
@@ -226,10 +261,11 @@ func (s *Senkuro) FetchChapters() (chapters Filterables, errs []error) {
 
 			for _, e := range feed.MangaChapters.Edges {
 				c := e.Node
+				label := Label{Style: LabelNumbered, Number: c.Number}
 				num, err := strconv.ParseFloat(c.Number, 64)
 				if err != nil {
-					errs = append(errs, fmt.Errorf("chapter %s: no number in %q", c.Slug, c.Number))
-					continue
+					// a one-shot or special has no number: listed as chapter 0
+					num, label = 0, Label{Style: LabelUnnumbered}
 				}
 				title := ""
 				if c.Name != nil {
@@ -242,7 +278,7 @@ func (s *Senkuro) FetchChapters() (chapters Filterables, errs []error) {
 					Volume:   int(c.Volume),
 					ID:       c.Slug,
 					// many chapters have no name: "Chapter 12" then
-					Label: Label{Style: LabelNumbered, Number: c.Number},
+					Label: label,
 				}}
 				var teams []string
 				for _, t := range c.Teams {

@@ -145,6 +145,24 @@ func TestIdentifySiteOrder(t *testing.T) {
 			want: (*Meowing)(nil),
 		},
 		{
+			name:   "toonkotsu series page",
+			origin: "https://toonkotsu.com",
+			path:   "/manga/wzgnh5s5k",
+			routes: map[string]string{
+				"/manga/wzgnh5s5k": "toonkotsu_series.html",
+			},
+			want: (*Toonkotsu)(nil),
+		},
+		{
+			name:   "toonkotsu reader page",
+			origin: "https://toonkotsu.com",
+			path:   "/read/wzgnh5s5k~x~usgmbaimj3qf~ch0038",
+			routes: map[string]string{
+				"/read/wzgnh5s5k~x~usgmbaimj3qf~ch0038": "toonkotsu_reader.html",
+			},
+			want: (*Toonkotsu)(nil),
+		},
+		{
 			name:   "themesia series page",
 			origin: "https://kingofshojo.com",
 			path:   "/manga/although-i-was-a-condemned-witch-everyone-dotes-on-me-after-regressing/",
@@ -279,6 +297,60 @@ func TestIdentifySiteOrder(t *testing.T) {
 				"/manga/under-the-oak-tree/chapter-74/": "coffeemanga_reader.html",
 			},
 			want: (*Coffeemanga)(nil),
+		},
+		{
+			name:   "m440 series page",
+			origin: "https://m440.in",
+			path:   "/manga/sakamoto-days",
+			routes: map[string]string{
+				"/manga/sakamoto-days": "m440_series.html",
+			},
+			want: (*M440)(nil),
+		},
+		{
+			name:   "m440 reader page",
+			origin: "https://m440.in",
+			path:   "/manga/sakamoto-days/284-4dua0",
+			routes: map[string]string{
+				"/manga/sakamoto-days/284-4dua0": "m440_reader.html",
+			},
+			want: (*M440)(nil),
+		},
+		{
+			name:   "mangaskai series page",
+			origin: "https://mangaskai.com",
+			path:   "/manga/some-series/",
+			routes: map[string]string{
+				"/manga/some-series/": "mangaskai_series.html",
+			},
+			want: (*Mangaskai)(nil),
+		},
+		{
+			name:   "mangaskai reader page",
+			origin: "https://mangaskai.com",
+			path:   "/manga/some-series/chapitre-1/",
+			routes: map[string]string{
+				"/manga/some-series/chapitre-1/": "mangaskai_reader.html",
+			},
+			want: (*Mangaskai)(nil),
+		},
+		{
+			name:   "xcomic series page",
+			origin: "https://xcomic.me",
+			path:   "/source/m7jej8",
+			routes: map[string]string{
+				"/source/m7jej8": "xcomic_series.html",
+			},
+			want: (*Xcomic)(nil),
+		},
+		{
+			name:   "xcomic chapter page",
+			origin: "https://xcomic.me",
+			path:   "/chapter/blrd367",
+			routes: map[string]string{
+				"/chapter/blrd367": "xcomic_chapter.html",
+			},
+			want: (*Xcomic)(nil),
 		},
 		{
 			name:   "pizzareader series page",
@@ -434,25 +506,6 @@ func TestIdentifySiteOrder(t *testing.T) {
 			routes: map[string]string{
 				"/hana-wa-saku-shura-no-gotoku-chapter-35-bahasa-indonesia/": "maid_chapter.html",
 				"/manga/hana-wa-saku-shura-no-gotoku/":                       "maid_series.html",
-			},
-			want: (*PlainHTML)(nil),
-		},
-		{
-			name:   "oremanga series page",
-			origin: "https://www.oremanga.net",
-			path:   "/series/blue-lock/",
-			routes: map[string]string{
-				"/series/blue-lock/": "oremanga_series.html",
-			},
-			want: (*PlainHTML)(nil),
-		},
-		{
-			name:   "oremanga chapter page",
-			origin: "https://www.oremanga.net",
-			path:   "/blue-lock/362-blue-lock/",
-			routes: map[string]string{
-				"/blue-lock/362-blue-lock/": "oremanga_chapter.html",
-				"/series/blue-lock/":        "oremanga_series.html",
 			},
 			want: (*PlainHTML)(nil),
 		},

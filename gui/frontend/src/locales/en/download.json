@@ -5,17 +5,18 @@
     "stale": "The filters changed: reload the series first.",
     "noChapters": "Select at least one chapter.",
     "noVolumes": "The site lists no volumes: enter them as chapter ranges, e.g. {{example}}.",
+    "libraryUpdating": "The library is updating. Wait for it to finish.",
     "allQueued": "The selected chapters are already in this series' download.",
     "unchanged": "This selection was already started: change it to download again."
   },
   "label": {
     "download": "Download",
     "chapters": "Download {{chapters}}",
-    "add": "Add {{chapters}} to the queue",
     "bundle": "Download {{chapters}} as one file",
     "volumes": "Download {{volumes}} ({{chapters}})",
     "volumesAndChapters": "Download {{volumes}} and {{chapters}}",
-    "partsMerged": "Download {{chapters}}, parts merged"
+    "partsMerged": "Download {{chapters}}, parts merged",
+    "add": "Add {{chapters}} to the queue"
   },
   "dest": {
     "cbzFiles": "CBZ files",
@@ -41,13 +42,13 @@
     "chapters": "{{done}} of {{total}} chapters done",
     "files": "{{done}} of {{total}} files done",
     "bundle": "Building the bundle",
-    "groups": "{{count}} downloads · {{done}} of {{total}} done",
     "finishing": "Finishing the current chapters",
-    "cancelHint": "Chapters already downloading will finish; no new ones start."
+    "cancelHint": "Chapters already downloading will finish; no new ones start.",
+    "groups": "{{count}} downloads · {{done}} of {{total}} done"
   },
   "cancelling": "Cancelling…",
-  "cancelAll": "Cancel all",
   "failed": "Can't download: {{error}}",
+  "cancelAll": "Cancel all",
   "site": {
     "list": "Progress by site",
     "label": "Progress of {{site}}",

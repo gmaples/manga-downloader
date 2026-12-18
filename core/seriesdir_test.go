@@ -16,13 +16,13 @@ import (
 
 // a long title is shortened so the folder name, tag included, fits 255 bytes
 func TestSeriesDirLongTitle(t *testing.T) {
-	name := filepath.Base(SeriesDir("root", strings.Repeat("話", 100), "zh-Hant"))
+	name := filepath.Base(taggedSeriesDir("root", strings.Repeat("話", 100), "zh-Hant"))
 	if len(name) > packer.MaxNameBytes || !strings.HasSuffix(name, " [zh-Hant]") {
 		t.Errorf("%q: %d bytes", name, len(name))
 	}
 }
 
-func TestSeriesDir(t *testing.T) {
+func TestTaggedSeriesDir(t *testing.T) {
 	root := filepath.Join("lib", "Manga")
 	tests := []struct {
 		title, lang, want string
@@ -37,12 +37,12 @@ func TestSeriesDir(t *testing.T) {
 		{".hack//Sign", "ja", filepath.Join(root, "", "_hack__Sign [ja]")},
 	}
 	for _, tt := range tests {
-		got := SeriesDir(root, tt.title, tt.lang)
+		got := taggedSeriesDir(root, tt.title, tt.lang)
 		if got != tt.want {
-			t.Errorf("SeriesDir(%q, %q, %q) = %q, want %q", root, tt.title, tt.lang, got, tt.want)
+			t.Errorf("taggedSeriesDir(%q, %q, %q) = %q, want %q", root, tt.title, tt.lang, got, tt.want)
 		}
 		if filepath.Dir(got) != root {
-			t.Errorf("SeriesDir(%q, %q) = %q is not one folder inside the root", tt.title, tt.lang, got)
+			t.Errorf("taggedSeriesDir(%q, %q) = %q is not one folder inside the root", tt.title, tt.lang, got)
 		}
 	}
 }
@@ -186,7 +186,7 @@ func TestDownloadIntoSeriesFolderAndRerun(t *testing.T) {
 	)
 	series, root := newSeries(t, site, false)
 	site.Settings.SkipExisting = true
-	dir := SeriesDir(root, series.Title, "en")
+	dir := taggedSeriesDir(root, series.Title, "en")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestDownloadIntoSeriesFolderAndRerun(t *testing.T) {
 func TestDownloadIntoMissingSeriesFolder(t *testing.T) {
 	site := newFakeSite(t, fakeChapter{number: 1, pages: 1})
 	series, root := newSeries(t, site, false)
-	dir := SeriesDir(root, series.Title, "")
+	dir := taggedSeriesDir(root, series.Title, "")
 	rec := &recorder{}
 
 	if _, err := series.WithOutputDir(dir).Download(context.Background(), listed(site), nil, "", rec); err != nil {

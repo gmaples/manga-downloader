@@ -3,7 +3,7 @@
 This fork's builds, newest first. Each version is a git tag on the commit the
 build was made from. Builds are numbered `vX.Y.Z-series-folders.N`: the
 upstream release merged in (v25.2.0 up to build 27, v25.3.0 for builds 28 to 46,
-v26.0.0 from build 47),
+v26.0.0 for builds 47 to 57, v29.0.0 from build 58),
 this fork's name, and the build number, which keeps counting across upstream
 releases. In Windows, an exe's Properties > Details show the same version as
 `X.Y.Z.N`; on Android
@@ -20,6 +20,39 @@ as they are.
 
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
+
+## v29.0.0-series-folders.58 (2026-12-18): upstream v29.0.0 merged, macOS
+
+Upstream's master as of 2026-12-18 (`610e5b4`, v29.0.0 and 2 commits, 115
+commits since `aa9a55d`) merged into the fork. Built for macOS (universal) on
+GitHub's macOS runner by `fork-macos.yaml`.
+
+- His Library mode (`series.yaml`, the `library` command and the app's Library
+  view), the app on Wails 3, the placeholder page check, the challenge page
+  check and his `--concurrency`, `--concurrency-pages` and `--retry` app
+  settings come in. The Ukrainian window gets his new strings.
+- Where he merged this fork's work (zenko.online, remanga.org, senkuro.com,
+  ReadManga/GroupLe, joilmang.com), his version is kept, with the fork's age
+  check put back on zenko.online and senkuro.com.
+- His *Series folders* switch and `--series-folder` replace the fork's
+  *Series folders* and *Guess language* switches (Greg's choice, 2026-12-18).
+  A `gui.json` with the old `seriesFolders: true` turns his switch on.
+- The Log is English only, as upstream's is now, in every window language.
+- Every other fork feature is kept: download groups, per-site pacing and
+  `site-rate-limits.txt`, `site-mirrors.txt`, duplicate correlation, chapter
+  marks, *Download N missing*, *Delete series*, history and the last session,
+  the age check, the VPN? hint and the Ukrainian window. A load or a library
+  update locks the options, a running download group doesn't, and a library
+  update waits for the running groups to end.
+- Not done yet: the Android app's bridge still speaks Wails 2, so the Android
+  build doesn't work from this merge until it's ported.
+
+## v26.0.0-series-folders.57 (2026-12-18): macOS
+
+The fork's master `7d1f142` (no upstream changes), built for macOS
+(universal) on GitHub's macOS runner by `fork-macos.yaml`, from branch
+`build-57-macos`, which only changes that workflow's version prefix to
+v26.0.0.
 
 ## v26.0.0-series-folders.47 (2026-11-29): final, except macOS
 

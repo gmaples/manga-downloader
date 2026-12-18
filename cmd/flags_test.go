@@ -8,7 +8,7 @@ import (
 )
 
 // --skip-pages takes a negative position as its value, with or without "=",
-// since pflag reads a long flag's argument verbatim (see the flag's comment)
+// since pflag reads a long flag's argument verbatim (see the flag's comment in options/flags.go)
 func TestSkipPagesTakesNegativePositions(t *testing.T) {
 	flags := rootCmd.Flags()
 	t.Cleanup(func() {
@@ -27,22 +27,34 @@ func TestSkipPagesTakesNegativePositions(t *testing.T) {
 	}
 }
 
-// --skip-existing is off unless the flag is given
-func TestSkipExistingFlag(t *testing.T) {
+// the flags a run reads from settings are bound to them; --volumes keeps "no"
+// as typed, and core.Validate normalises it (core's TestValidateNoVolumes)
+func TestRootFlagsSetTheirSettings(t *testing.T) {
 	flags := rootCmd.Flags()
-	t.Cleanup(func() {
-		settings.SkipExisting = false
-		flags.Lookup("skip-existing").Changed = false
-	})
-
-	if settings.SkipExisting {
-		t.Fatal("SkipExisting is on before the flag")
-	}
-	if err := flags.Parse([]string{"--skip-existing"}); err != nil {
-		t.Fatal(err)
-	}
-	if !settings.SkipExisting {
-		t.Error("--skip-existing didn't set SkipExisting")
+	for _, tc := range []struct {
+		flag string
+		args []string
+		set  func() bool
+	}{
+		{"skip-existing", []string{"--skip-existing"}, func() bool { return settings.SkipExisting }},
+		{"series-folder", []string{"--series-folder"}, func() bool { return settings.SeriesFolder }},
+		{"volumes", []string{"--volumes", "no"}, func() bool { return settings.Volumes == "no" }},
+	} {
+		t.Run(tc.flag, func(t *testing.T) {
+			t.Cleanup(func() {
+				settings.SkipExisting, settings.SeriesFolder, settings.Volumes = false, false, ""
+				flags.Lookup(tc.flag).Changed = false
+			})
+			if tc.set() {
+				t.Fatalf("--%s is set before parsing", tc.flag)
+			}
+			if err := flags.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.set() {
+				t.Errorf("parsing %v didn't set its setting", tc.args)
+			}
+		})
 	}
 }
 

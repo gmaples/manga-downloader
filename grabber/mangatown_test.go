@@ -92,41 +92,6 @@ func TestMangatownChapterTitle(t *testing.T) {
 	}
 }
 
-// TestMangahereChapterURL covers mangahereChapterURL (shared by mangahere and
-// fanfox). The function is path-only, so domain doesn't affect the result.
-func TestMangahereChapterURL(t *testing.T) {
-	cases := []struct {
-		url  string
-		want bool
-	}{
-		// mangahere.cc
-		{"https://www.mangahere.cc/manga/kengan_omega/c369/1.html", true},
-		{"https://www.mangahere.cc/manga/one_piece/v98/c1195/1.html", true},
-		{"https://www.mangahere.cc/manga/one_piece/v00/c001.1/1.html", true},
-		{"https://mangahere.cc/manga/kengan_omega/c369/1.html", true},
-		{"https://m.mangahere.cc/manga/a_villainous_baby_killer_whale/c116/1.html", true},
-		{"https://newm.mangahere.cc/manga/hinako_note/c034/1.html", true},
-		// fanfox.net uses the same path format
-		{"https://fanfox.net/manga/chainsaw_man/c228/1.html", true},
-		{"https://fanfox.net/manga/onepunch_man/vTBD/c237/1.html", true},
-		{"https://fanfox.net/manga/one_piece/v00/c001.1/1.html", true},
-		{"https://www.fanfox.net/manga/chainsaw_man/c228/1.html", true},
-		// series URLs — must return false
-		{"https://www.mangahere.cc/manga/kengan_omega/", false},
-		{"https://www.mangahere.cc/manga/kengan_omega", false},
-		{"https://fanfox.net/manga/chainsaw_man/", false},
-		{"https://fanfox.net/manga/chainsaw_man", false},
-		// path without /manga/ prefix
-		{"https://www.mangahere.cc/other/kengan_omega/c1/1.html", false},
-		{"https://fanfox.net/other/chainsaw_man/c1/", false},
-	}
-	for _, c := range cases {
-		if got := mangahereChapterURL(c.url); got != c.want {
-			t.Errorf("mangahereChapterURL(%q) = %v, want %v", c.url, got, c.want)
-		}
-	}
-}
-
 // TestMangahereSeriesURL covers mangahereSeriesURL (shared by mangahere and
 // fanfox). Any *.mangahere.cc host is normalised to www.mangahere.cc; fanfox
 // hosts are passed through unchanged.
@@ -246,4 +211,21 @@ func TestMangatownFetchChapterStrip(t *testing.T) {
 			t.Errorf("page %d = number %d, url %q", i, p.Number, p.URL)
 		}
 	}
+}
+
+// TestMangatownLinkRoundTrip lands pasted chapter and reader links on the chapter
+// they name. The chapter list links the folder, so a page link lands on it too.
+func TestMangatownLinkRoundTrip(t *testing.T) {
+	const series = "https://www.mangatown.com/manga/berserk/"
+	fixtures := map[string]string{
+		series: "mangatown/series.html",
+	}
+	linkRoundTrip(t, func(g *Grabber) Site { return NewMangatown(g) }, fixtures, []linkCase{
+		{link: series + "c386/", wantID: "/manga/berserk/c386/"},
+		{link: "https://m.mangatown.com/manga/berserk/c386/1.html", wantID: "/manga/berserk/c386/"},
+		{link: series + "c386?x=1#p", wantID: "/manga/berserk/c386/"},
+		{link: series + "c385/2.html", wantID: "/manga/berserk/c385/"},
+		{link: series + "c385/", wantID: "/manga/berserk/c385/"},
+		{link: series, wantID: ""},
+	})
 }

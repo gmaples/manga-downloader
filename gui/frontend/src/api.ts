@@ -1,11 +1,11 @@
 // The one module the UI talks to the backend through. createWailsApi wraps the
-// bindings Wails generates into wailsjs/; createMockApi (mock.ts) stands in for
-// them in a plain browser, so the UI can be worked on without the Go app.
+// Wails 3 bindings and runtime; createMockApi (mock.ts) stands in for them in a
+// plain browser, so the UI can be worked on without the Go app.
 
-import * as app from '../wailsjs/go/main/App';
-import { BrowserOpenURL, ClipboardGetText, EventsOn } from '../wailsjs/runtime/runtime';
+import { Browser, Clipboard, Events } from '@wailsio/runtime';
+import * as app from '../bindings/github.com/elboletaire/manga-downloader/gui/app';
 import type { LangPref } from './i18n';
-import type { Chapter, ChapterMark, DeleteInfo, DeleteProgress, HistoryItem, LogLine, Options, State } from './types';
+import type { Chapter, ChapterMark, DeleteInfo, DeleteProgress, HistoryItem, Library, LibraryFiles, LibraryKey, LibraryRun, LogLine, Options, State } from './types';
 
 export type Unsubscribe = () => void;
 
@@ -88,6 +88,52 @@ export interface Api {
   deleteSeries?(permanentOK: boolean): Promise<void>;
   /** Answers the dedupe's question (State.permanent): yes deletes the duplicates for good */
   answerPermanent?(id: number, yes: boolean): Promise<void>;
+  /** Saves whether a fresh launch opens on the Library; on, it turns the simple view off */
+  setStartOnLibrary(on: boolean): Promise<void>;
+
+  // The library, read side: the file and its entries, as the backend reads them
+  library(): Promise<Library>;
+  libraryRun(): Promise<LibraryRun>;
+  libraryKeys(): Promise<LibraryKey[]>;
+  /** Reads the file and the cache again, whether or not the file changed */
+  reloadLibrary(): Promise<Library>;
+  /** Looks at the file and the cache, reading the file again only when it changed on disk */
+  checkLibrary(): Promise<Library>;
+  dismissLibraryNotice(): Promise<void>;
+  /** Opens series.yaml in the system's handler for it */
+  openLibraryFile(): Promise<void>;
+  /** Opens the folder the file's defaults write to */
+  openLibraryFolder(): Promise<void>;
+  /** The files in the series' folder, newest first; a folder that isn't there yet lists none. Allowed during an update */
+  libraryFiles(id: number): Promise<LibraryFiles>;
+  /** Opens the series' folder; refused when it has none (series folders off, or never downloaded) */
+  openLibrarySeriesFolder(id: number): Promise<void>;
+  /** Updates the series whose id is in ids (every one when empty), one after another, in the background. attended is for a retry: a person can then pass a check in the browser window */
+  updateLibrary(ids: number[], attended: boolean): Promise<void>;
+  /** Stops the update from starting its next series; the chapters already downloading finish */
+  cancelLibrary(): Promise<void>;
+  /** The log of the last update, apart from the window's */
+  libraryLog(): Promise<LogLine[]>;
+
+  // The library, write side: each change is saved at once and returns the library as it now stands
+  /** Adds url as the last series. A URL the library already has for the same language is refused. */
+  addLibraryEntry(url: string): Promise<Library>;
+  /** Adds the series the Series screen has loaded, with its filters, without a probe */
+  addLoadedToLibrary(): Promise<Library>;
+  /** Sets the URL of a series; an empty URL removes it */
+  setLibraryEntryURL(id: number, url: string): Promise<Library>;
+  removeLibraryEntry(id: number): Promise<Library>;
+  /** Moves a series so that it ends at position to, a 0-based index */
+  moveLibraryEntry(id: number, to: number): Promise<Library>;
+  /** Sets a default; a value that is the setting's built-in default clears it, except output-dir */
+  setLibraryDefault(key: string, value: string): Promise<Library>;
+  clearLibraryDefault(key: string): Promise<Library>;
+  setLibraryOption(id: number, key: string, value: string): Promise<Library>;
+  clearLibraryOption(id: number, key: string): Promise<Library>;
+  /** Clears the series' own settings the window has a control for; the settings it has none for stay */
+  clearLibraryOptions(id: number): Promise<Library>;
+  /** Picks the defaults' output folder with the native picker; a cancelled picker changes nothing */
+  chooseLibraryFolder(title: string): Promise<Library>;
 
   // Pushes. Each returns a function that stops the callback.
   onState(cb: (s: State) => void): Unsubscribe;
@@ -97,6 +143,9 @@ export interface Api {
   onMarkNotes?(cb: (notes: string[]) => void): Unsubscribe;
   onLog(cb: (lines: LogLine[]) => void): Unsubscribe;
   onDeleteProgress?(cb: (p: DeleteProgress) => void): Unsubscribe;
+  onLibrary(cb: (l: Library) => void): Unsubscribe;
+  onLibraryRun(cb: (r: LibraryRun) => void): Unsubscribe;
+  onLibraryLog(cb: (lines: LogLine[]) => void): Unsubscribe;
 }
 
 /** Events are registered once each; callbacks are fanned out from a set */
@@ -109,9 +158,9 @@ function fanOut<T>(event: string): { subscribe(cb: (v: T) => void): Unsubscribe 
       callbacks.add(cb);
       if (!registered) {
         registered = true;
-        EventsOn(event, (v: T) => {
+        Events.On(event, (ev) => {
           for (const fn of callbacks) {
-            fn(v);
+            fn(ev.data as T);
           }
         });
       }
@@ -123,6 +172,40 @@ function fanOut<T>(event: string): { subscribe(cb: (v: T) => void): Unsubscribe 
   };
 }
 
+function isMessage(v: unknown): v is { key: string; text: string } {
+  return (
+    typeof v === 'object' &&
+    v !== null &&
+    typeof (v as { key?: unknown }).key === 'string' &&
+    typeof (v as { text?: unknown }).text === 'string'
+  );
+}
+
+/**
+ * The reason a bound call rejects with: the Message's JSON when Go sent one
+ * (format.ts parses it), else the plain message.
+ */
+export function rejectionOf(err: unknown): string {
+  const cause = typeof err === 'object' && err !== null ? (err as { cause?: unknown }).cause : undefined;
+  if (isMessage(cause)) {
+    return JSON.stringify(cause);
+  }
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    return String(err.message);
+  }
+
+  return String(err);
+}
+
+/** Runs a bound call and rejects with rejectionOf's reason instead of an Error */
+export async function call<T>(pending: PromiseLike<T>): Promise<T> {
+  try {
+    return await pending;
+  } catch (err) {
+    throw rejectionOf(err);
+  }
+}
+
 export function createWailsApi(): Api {
   const state = fanOut<State>('state');
   const chapters = fanOut<Chapter[]>('chapters');
@@ -131,52 +214,86 @@ export function createWailsApi(): Api {
   const markNotes = fanOut<string[]>('markNotes');
   const log = fanOut<LogLine[]>('log');
   const deleteProgress = fanOut<DeleteProgress>('deleteProgress');
+  const library = fanOut<Library>('library');
+  const libraryRun = fanOut<LibraryRun>('libraryRun');
+  const libraryLogs = fanOut<LogLine[]>('libraryLog');
 
   return {
     // The bindings' types are structurally the same as ours; the cast only
     // narrows the string-typed enums the Go side fills in.
-    state: () => app.State() as unknown as Promise<State>,
-    chapters: () => app.Chapters() as unknown as Promise<Chapter[]>,
-    selection: () => app.Selection(),
-    marks: () => app.Marks() as Promise<ChapterMark[]>,
-    markNotes: () => app.MarkNotes(),
-    log: () => app.Log() as unknown as Promise<LogLine[]>,
+    state: () => call(app.State() as unknown as Promise<State>),
+    chapters: () => call(app.Chapters() as unknown as Promise<Chapter[]>),
+    // a nil Go slice arrives as null; the window expects an array
+    selection: async () => (await call(app.Selection())) ?? [],
+    marks: async () => ((await call(app.Marks())) ?? []) as ChapterMark[],
+    markNotes: async () => (await call(app.MarkNotes())) ?? [],
+    log: () => call(app.Log() as unknown as Promise<LogLine[]>),
 
-    clearLog: () => app.ClearLog(),
-    load: (url) => app.Load(url),
-    clear: () => app.Clear(),
-    setSelected: (index, on) => app.SetSelected(index, on),
-    setSelectedMany: (indices, on) => app.SetSelectedMany(indices, on),
-    setAll: (on) => app.SetAll(on),
-    selectRange: (text) => app.SelectRange(text),
-    setOptions: (options) => app.SetOptions(options as unknown as Parameters<typeof app.SetOptions>[0]),
+    clearLog: () => call(app.ClearLog()),
+    load: (url) => call(app.Load(url)),
+    clear: () => call(app.Clear()),
+    setSelected: (index, on) => call(app.SetSelected(index, on)),
+    setSelectedMany: (indices, on) => call(app.SetSelectedMany(indices, on)),
+    setAll: (on) => call(app.SetAll(on)),
+    selectRange: (text) => call(app.SelectRange(text)),
+    setOptions: (options) =>
+      call(app.SetOptions(options as unknown as Parameters<typeof app.SetOptions>[0])),
     setOptionsAndLoad: (options, url) =>
-      app.SetOptionsAndLoad(options as unknown as Parameters<typeof app.SetOptionsAndLoad>[0], url),
-    setVolumes: (text) => app.SetVolumes(text),
-    chooseFolder: (title) => app.ChooseFolder(title),
-    openFolder: (id) => app.OpenFolder(id),
-    openURL: (url) => BrowserOpenURL(url),
+      call(app.SetOptionsAndLoad(options as unknown as Parameters<typeof app.SetOptionsAndLoad>[0], url)),
+    setVolumes: (text) => call(app.SetVolumes(text)),
+    chooseFolder: (title) => call(app.ChooseFolder(title)),
+    openFolder: (id) => call(app.OpenFolder(id)),
+    openURL: (url) => {
+      Browser.OpenURL(url).catch((err: unknown) => console.error('could not open the URL:', err));
+    },
     // async, so a missing runtime rejects rather than throwing into the click
-    readClipboard: async () => ClipboardGetText(),
-    start: () => app.Start(),
-    cancel: () => app.Cancel(),
-    cancelGroup: (id) => app.CancelGroup(id),
-    update: () => app.Update(),
-    showBrowser: () => app.ShowBrowser(),
-    dismissBrowserAlert: () => app.DismissBrowserAlert(),
-    setUILanguage: (pref) => app.SetUILanguage(pref),
-    setSystemLocale: (locale) => app.SetSystemLocale(locale),
-    setCheckUpdates: (on) => app.SetCheckUpdates(on),
-    setSimpleStart: (on) => app.SetSimpleStart(on),
-    setPaneSizes: (side, log) => app.SetPaneSizes(side, log),
-    history: () => app.History(),
-    clearHistory: () => app.ClearHistory(),
-    resume: (id) => app.Resume(id),
-    restart: (id, key) => app.Restart(id, key),
-    downloadMissing: () => app.DownloadMissing(),
-    deleteInfo: () => app.DeleteInfo(),
-    deleteSeries: (permanentOK) => app.DeleteSeries(permanentOK),
-    answerPermanent: (id, yes) => app.AnswerPermanent(id, yes),
+    readClipboard: async () => Clipboard.Text(),
+    start: () => call(app.Start()),
+    cancel: () => call(app.Cancel()),
+    cancelGroup: (id) => call(app.CancelGroup(id)),
+    update: () => call(app.Update()),
+    showBrowser: () => call(app.ShowBrowser()),
+    dismissBrowserAlert: () => call(app.DismissBrowserAlert()),
+    setUILanguage: (pref) => call(app.SetUILanguage(pref)),
+    setSystemLocale: (locale) => call(app.SetSystemLocale(locale)),
+    setCheckUpdates: (on) => call(app.SetCheckUpdates(on)),
+    setSimpleStart: (on) => call(app.SetSimpleStart(on)),
+    setStartOnLibrary: (on) => call(app.SetStartOnLibrary(on)),
+    setPaneSizes: (side, log) => call(app.SetPaneSizes(side, log)),
+    history: async () => ((await call(app.History())) ?? []) as HistoryItem[],
+    clearHistory: () => call(app.ClearHistory()),
+    resume: (id) => call(app.Resume(id)),
+    restart: (id, key) => call(app.Restart(id, key)),
+    downloadMissing: () => call(app.DownloadMissing()),
+    deleteInfo: () => call(app.DeleteInfo() as unknown as Promise<DeleteInfo>),
+    deleteSeries: (permanentOK) => call(app.DeleteSeries(permanentOK)),
+    answerPermanent: (id, yes) => call(app.AnswerPermanent(id, yes)),
+
+    library: () => call(app.Library() as unknown as Promise<Library>),
+    libraryRun: () => call(app.LibraryRun() as unknown as Promise<LibraryRun>),
+    libraryKeys: () => call(app.LibraryKeys() as unknown as Promise<LibraryKey[]>),
+    reloadLibrary: () => call(app.ReloadLibrary() as unknown as Promise<Library>),
+    checkLibrary: () => call(app.CheckLibrary() as unknown as Promise<Library>),
+    dismissLibraryNotice: () => call(app.DismissLibraryNotice()),
+    openLibraryFile: () => call(app.OpenLibraryFile()),
+    openLibraryFolder: () => call(app.OpenLibraryFolder()),
+    libraryFiles: (id) => call(app.LibraryFiles(id) as unknown as Promise<LibraryFiles>),
+    openLibrarySeriesFolder: (id) => call(app.OpenLibrarySeriesFolder(id)),
+    updateLibrary: (ids, attended) => call(app.UpdateLibrary(ids, attended)),
+    cancelLibrary: () => call(app.CancelLibrary()),
+    libraryLog: () => call(app.LibraryLog() as unknown as Promise<LogLine[]>),
+
+    addLibraryEntry: (url) => call(app.AddLibraryEntry(url) as unknown as Promise<Library>),
+    addLoadedToLibrary: () => call(app.AddLoadedToLibrary() as unknown as Promise<Library>),
+    setLibraryEntryURL: (id, url) => call(app.SetLibraryEntryURL(id, url) as unknown as Promise<Library>),
+    removeLibraryEntry: (id) => call(app.RemoveLibraryEntry(id) as unknown as Promise<Library>),
+    moveLibraryEntry: (id, to) => call(app.MoveLibraryEntry(id, to) as unknown as Promise<Library>),
+    setLibraryDefault: (key, value) => call(app.SetLibraryDefault(key, value) as unknown as Promise<Library>),
+    clearLibraryDefault: (key) => call(app.ClearLibraryDefault(key) as unknown as Promise<Library>),
+    setLibraryOption: (id, key, value) => call(app.SetLibraryOption(id, key, value) as unknown as Promise<Library>),
+    clearLibraryOption: (id, key) => call(app.ClearLibraryOption(id, key) as unknown as Promise<Library>),
+    clearLibraryOptions: (id) => call(app.ClearLibraryOptions(id) as unknown as Promise<Library>),
+    chooseLibraryFolder: (title) => call(app.ChooseLibraryFolder(title) as unknown as Promise<Library>),
 
     onState: (cb) => state.subscribe(cb),
     onChapters: (cb) => chapters.subscribe(cb),
@@ -185,5 +302,8 @@ export function createWailsApi(): Api {
     onMarkNotes: (cb) => markNotes.subscribe(cb),
     onLog: (cb) => log.subscribe(cb),
     onDeleteProgress: (cb) => deleteProgress.subscribe(cb),
+    onLibrary: (cb) => library.subscribe(cb),
+    onLibraryRun: (cb) => libraryRun.subscribe(cb),
+    onLibraryLog: (cb) => libraryLogs.subscribe(cb),
   };
 }

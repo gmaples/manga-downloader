@@ -5,17 +5,18 @@
     "stale": "Els filtres han canviat: torna a carregar la sèrie primer.",
     "noChapters": "Selecciona almenys un capítol.",
     "noVolumes": "El lloc no llista volums: indica'ls com a rangs de capítols, p. ex. {{example}}.",
+    "libraryUpdating": "La biblioteca s'està actualitzant. Espera que acabi.",
     "allQueued": "Els capítols seleccionats ja són a la descàrrega d'aquesta sèrie.",
     "unchanged": "Aquesta selecció ja s'ha iniciat: canvia-la per tornar a descarregar."
   },
   "label": {
     "download": "Descarrega",
     "chapters": "Descarrega {{chapters}}",
-    "add": "Afegeix {{chapters}} a la cua",
     "bundle": "Descarrega {{chapters}} en un paquet",
     "volumes": "Descarrega {{volumes}} ({{chapters}})",
     "volumesAndChapters": "Descarrega {{volumes}} i {{chapters}}",
-    "partsMerged": "Descarrega {{chapters}}, amb les parts unides"
+    "partsMerged": "Descarrega {{chapters}}, amb les parts unides",
+    "add": "Afegeix {{chapters}} a la cua"
   },
   "dest": {
     "cbzFiles": "Fitxers CBZ",
@@ -41,13 +42,13 @@
     "chapters": "{{done}} de {{total}} capítols acabats",
     "files": "{{done}} de {{total}} fitxers acabats",
     "bundle": "Creant el paquet",
-    "groups": "{{count}} descàrregues · {{done}} de {{total}} acabats",
     "finishing": "Acabant els capítols en curs",
-    "cancelHint": "Els capítols que ja es descarreguen acabaran; no en començarà cap de nou."
+    "cancelHint": "Els capítols que ja es descarreguen acabaran; no en començarà cap de nou.",
+    "groups": "{{count}} descàrregues · {{done}} de {{total}} acabats"
   },
   "cancelling": "Cancel·lant…",
-  "cancelAll": "Cancel·la-ho tot",
   "failed": "No es pot descarregar: {{error}}",
+  "cancelAll": "Cancel·la-ho tot",
   "site": {
     "list": "Progrés per lloc",
     "label": "Progrés de {{site}}",

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	mhttp "github.com/elboletaire/manga-downloader/http"
 )
 
 // volumeGroupedChaptersHTML mimics the ajax/chapters response of a Madara
@@ -54,14 +55,18 @@ const volumeGroupedChaptersHTML = `
 `
 
 func TestTcbFetchChaptersSkipsVolumeWrappers(t *testing.T) {
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(volumeGroupedChaptersHTML))
-	if err != nil {
-		t.Fatalf("failed to parse fixture: %s", err)
-	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/manga/example/ajax/chapters" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(strings.ReplaceAll(volumeGroupedChaptersHTML, "https://gdscans.com", "http://"+r.Host)))
+	}))
+	t.Cleanup(srv.Close)
 
-	tcb := Tcb{
-		Grabber: &Grabber{URL: "https://gdscans.com/manga/example/"},
-		chaps:   doc.Find("li.wp-manga-chapter"),
+	tcb := NewTcb(&Grabber{URL: srv.URL + "/manga/example/", Settings: &Settings{}})
+	if ok, err := tcb.Test(); err != nil || !ok {
+		t.Fatalf("Test() = %v, %v; want the volume-grouped listing to match", ok, err)
 	}
 
 	chapters, errs := tcb.FetchChapters()
@@ -278,14 +283,22 @@ func TestTcbChapterURLUsesSeries(t *testing.T) {
 }
 
 func TestTcbMovedHost(t *testing.T) {
+	rt := &countingRoundTripper{}
+	mhttp.SetRoundTripper(rt)
+	t.Cleanup(func() { mhttp.SetRoundTripper(nil) })
+
 	for _, in := range []string{
 		"https://www.diamondfansub.com/seri/a/bolum-1/",
 		"https://www.webtoonia.fun/seri/a/bolum-1/",
 		"https://WWW.Webtoonia.fun/seri/a/bolum-1/",
 	} {
-		got := tcbMovedHostRe.ReplaceAllString(in, "${1}webtoonia.fun/")
-		if want := "https://webtoonia.fun/seri/a/bolum-1/"; got != want {
-			t.Errorf("rewrite of %q = %q, want %q", in, got, want)
+		tcb := NewTcb(&Grabber{URL: in, Settings: &Settings{}})
+		// the empty listing declines, the URL must still be rewritten on the way
+		if ok, err := tcb.Test(); ok || err != nil {
+			t.Errorf("Test() on %q = %v, %v; want false, nil", in, ok, err)
+		}
+		if want := "https://webtoonia.fun/seri/a/bolum-1/"; tcb.URL != want {
+			t.Errorf("Test() rewrote %q to %q, want %q", in, tcb.URL, want)
 		}
 	}
 }
@@ -303,28 +316,6 @@ func TestTcbFetchTitleDropsBadges(t *testing.T) {
 	title, err := tcb.FetchTitle()
 	if err != nil || title != "Great Heaven Sovereign" {
 		t.Errorf("FetchTitle() = %q, %v; want %q", title, err, "Great Heaven Sovereign")
-	}
-}
-
-// Themes add other h1s (a hero banner, a summary heading): .post-title wins,
-// and without it only the first h1 counts.
-func TestTcbFetchTitleSingleH1(t *testing.T) {
-	for name, tc := range map[string]struct{ html, want string }{
-		"post-title": {`<h1>Hero</h1><div class="post-title"><h1>Real</h1></div><h1>Summary</h1>`, "Real"},
-		"first h1":   {`<h1>Hero</h1><div class="content"><h1>Summary</h1></div>`, "Hero"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, _ = w.Write([]byte(tc.html))
-			}))
-			t.Cleanup(srv.Close)
-
-			tcb := NewTcb(&Grabber{URL: srv.URL, Settings: &Settings{}})
-			tcb.series = srv.URL + "/manga/x/"
-			if title, err := tcb.FetchTitle(); err != nil || title != tc.want {
-				t.Errorf("FetchTitle() = %q, %v; want %q", title, err, tc.want)
-			}
-		})
 	}
 }
 
@@ -511,6 +502,41 @@ func TestTcbFetchChapterSinglePageFetchesOnce(t *testing.T) {
 	}
 }
 
+// kaliscan renders each page-break twice, the same image in a row; a page
+// the site repeats later is kept, as only consecutive duplicates are doubles.
+func TestTcbFetchChapterDoubledPageBreaks(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/manga/x/ch-1/", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<div class="reading-content">
+<div class="page-break"><img id="image-0" data-src="
+	/img/00.jpg" class="wp-manga-chapter-img"></div>
+<div class="page-break"><img id="image-1" data-src="
+	/img/00.jpg" class="wp-manga-chapter-img"></div>
+<div class="page-break"><img id="image-2" data-src="/img/01.jpg"></div>
+<div class="page-break"><img id="image-3" data-src="/img/01.jpg"></div>
+<div class="page-break"><img id="image-4" data-src="/img/02.jpg"></div>
+<div class="page-break"><img id="image-5" data-src="/img/01.jpg"></div>
+</div>`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	tcb := NewTcb(&Grabber{URL: srv.URL + "/manga/x/", Settings: &Settings{}})
+	chapter, err := tcb.FetchChapter(&TcbChapter{Chapter{Title: "ch-1", Number: 1}, srv.URL + "/manga/x/ch-1/"})
+	if err != nil {
+		t.Fatalf("FetchChapter() error: %s", err)
+	}
+	want := []string{"/img/00.jpg", "/img/01.jpg", "/img/02.jpg", "/img/01.jpg"}
+	if len(chapter.Pages) != len(want) {
+		t.Fatalf("got %d pages, want %d: %+v", len(chapter.Pages), len(want), chapter.Pages)
+	}
+	for i, p := range chapter.Pages {
+		if p.URL != srv.URL+want[i] {
+			t.Errorf("page %d = %q, want %q", i, p.URL, srv.URL+want[i])
+		}
+	}
+}
+
 // a trailing " - 💦" marks a members-only chapter: locked, and not part of the title
 func TestTcbFetchChaptersLockedMarker(t *testing.T) {
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(`<ul>
@@ -652,6 +678,7 @@ func TestTcbSeriesTitle(t *testing.T) {
 		"www root logo is skipped":      {`<a href="https://www.x.test/"><h1>Site</h1></a><script type="application/ld+json">{"headline": "Series"}</script>`, "Series"},
 		"fragment link is not a root":   {`<a href="#"><h1>Series</h1></a>`, "Series"},
 		"broken json-ld is ignored":     {"<script type=\"application/ld+json\">{\"headline\": \"bad\nline\"}</script>", ""},
+		"first h1 only":                 {`<h1>Hero</h1><div class="content"><h1>Summary</h1></div>`, "Hero"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			doc, err := goquery.NewDocumentFromReader(strings.NewReader(tc.html))
@@ -729,5 +756,81 @@ func TestTcbTestUnpaginatedChaptersOneRequest(t *testing.T) {
 	}
 	if n := tcb.chaps.Length(); n != 3 || requests.Load() != 1 {
 		t.Errorf("kept %d rows in %d requests, want 3 in 1", n, requests.Load())
+	}
+}
+
+// TestTcbLinkRoundTripAquamanga lands pasted links on the chapter they name. The
+// ajax/chapters hrefs repeat the series slug, which must not hide the match. It
+// must not run in parallel.
+func TestTcbLinkRoundTripAquamanga(t *testing.T) {
+	const (
+		series  = "https://aquamanga.io/manga/legend-of-star-general/"
+		chapter = series + "chapter-1/"
+		id      = "/manga/legend-of-star-general/chapter-1/"
+	)
+	fixtures := map[string]string{
+		series + "ajax/chapters": "aquamanga/chapters.html",
+		series:                   "aquamanga/series.html",
+	}
+	linkRoundTrip(t, func(g *Grabber) Site { return NewTcb(g) }, fixtures, []linkCase{
+		{link: chapter, wantID: id},
+		{link: chapter + "?style=list", wantID: id},
+		{link: chapter + "p/2/", wantID: id},
+		// tcb claims the series URL too, so it names nothing
+		{link: series, wantID: ""},
+	})
+}
+
+func TestTcbUndoubledHref(t *testing.T) {
+	const series = "https://aquamanga.io/manga/x/"
+	for _, c := range []struct {
+		name, series, href, want string
+	}{
+		{"doubled slug", series, "https://aquamanga.io/manga/x/x/chapter-1/", "https://aquamanga.io/manga/x/chapter-1/"},
+		{"normal href", series, "https://aquamanga.io/manga/x/chapter-1/", "https://aquamanga.io/manga/x/chapter-1/"},
+		{"slug with nothing after", series, "https://aquamanga.io/manga/x/x/", "https://aquamanga.io/manga/x/x/"},
+		{"another host", series, "https://other.test/manga/x/x/chapter-1/", "https://other.test/manga/x/x/chapter-1/"},
+		{"relative doubled path", series, "/manga/x/x/chapter-1/", "/manga/x/chapter-1/"},
+		{"www href, series without www", series, "https://www.aquamanga.io/manga/x/x/chapter-1/", "https://www.aquamanga.io/manga/x/chapter-1/"},
+		{"href with a query", series, "https://aquamanga.io/manga/x/x/chapter-1/?style=list", "https://aquamanga.io/manga/x/chapter-1/?style=list"},
+		{"series without trailing slash", "https://aquamanga.io/manga/x", "https://aquamanga.io/manga/x/x/chapter-1/", "https://aquamanga.io/manga/x/chapter-1/"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := tcbUndoubledHref(c.href, c.series); got != c.want {
+				t.Errorf("tcbUndoubledHref(%q) = %q, want %q", c.href, got, c.want)
+			}
+		})
+	}
+}
+
+// cocomic.co's desire-scans-child reader keeps its pages in an asura image
+// stream, with the URL in both src and data-src, and no .reading-content.
+func TestTcbReaderPageImagesAsuraStream(t *testing.T) {
+	const page = `<html><head><link rel="stylesheet" href="/wp-content/themes/asura/style.css"></head><body>
+<div class="asura-stream-images">
+	<img class="asura-webtoon-slice" src="https://img.cocomic.co/the_ogre_s_bride/chapter-28/001.jpg" data-src="https://img.cocomic.co/the_ogre_s_bride/chapter-28/001.jpg">
+	<img class="asura-webtoon-slice" src="https://img.cocomic.co/the_ogre_s_bride/chapter-28/002.jpg" data-src="https://img.cocomic.co/the_ogre_s_bride/chapter-28/002.jpg">
+	<img class="asura-webtoon-slice" src="https://img.cocomic.co/the_ogre_s_bride/chapter-28/003.jpg" data-src="https://img.cocomic.co/the_ogre_s_bride/chapter-28/003.jpg">
+</div>
+<img src="/wp-content/themes/asura/logo.png">
+</body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tcb := NewTcb(&Grabber{URL: "https://cocomic.co/manga/the_ogre_s_bride/", Settings: &Settings{}})
+	pages := tcb.readerPageImages(&TcbChapter{Chapter{Title: "chapter-28", Number: 28}, ""}, 0, doc)
+	want := []string{
+		"https://img.cocomic.co/the_ogre_s_bride/chapter-28/001.jpg",
+		"https://img.cocomic.co/the_ogre_s_bride/chapter-28/002.jpg",
+		"https://img.cocomic.co/the_ogre_s_bride/chapter-28/003.jpg",
+	}
+	if len(pages) != len(want) {
+		t.Fatalf("got %d pages, want %d: %+v", len(pages), len(want), pages)
+	}
+	for i, p := range pages {
+		if p.URL != want[i] {
+			t.Errorf("page %d = %q, want %q", i, p.URL, want[i])
+		}
 	}
 }

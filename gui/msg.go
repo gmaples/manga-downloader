@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/elboletaire/manga-downloader/core"
+	"github.com/elboletaire/manga-downloader/pagecheck"
 )
 
 // Message is a string the window translates from Key and Args. Text is the
@@ -144,6 +145,15 @@ func messageOf(err error) *Message {
 		m := ue.Message
 		return &m
 	}
+	var pe *pagecheck.Error
+	if errors.As(err, &pe) {
+		if pe.Same == pe.Pages {
+			m := msg("job.reason.placeholderAll", map[string]any{"pages": pe.Pages})
+			return &m
+		}
+		m := msg("job.reason.placeholderMost", map[string]any{"same": pe.Same, "pages": pe.Pages})
+		return &m
+	}
 	for _, s := range sharedMessages {
 		if errors.Is(err, s.err) {
 			m := msg(s.key, nil)
@@ -154,23 +164,18 @@ func messageOf(err error) *Message {
 	return nil
 }
 
-// windowError is the Wails ErrorFormatter. Wails hands the formatted value to
-// the window as an Error message, so a message error is its Message as JSON
-// (the window parses it) and any other error its text.
-func windowError(err error) string {
-	if m := messageOf(err); m != nil {
-		return messageJSON(*m)
+// marshalError is the service's Wails MarshalError (boundService). A message
+// error goes to the window as its Message JSON, which the window parses; nil
+// leaves other errors, and a message that won't marshal, to Wails.
+func marshalError(err error) []byte {
+	m := messageOf(err)
+	if m == nil {
+		return nil
+	}
+	raw, jsonErr := json.Marshal(*m)
+	if jsonErr != nil {
+		return nil
 	}
 
-	return err.Error()
-}
-
-// messageJSON is m as JSON, its English text when that fails
-func messageJSON(m Message) string {
-	raw, err := json.Marshal(m)
-	if err != nil {
-		return m.Text
-	}
-
-	return string(raw)
+	return raw
 }

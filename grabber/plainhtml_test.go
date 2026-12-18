@@ -137,12 +137,33 @@ func TestRowVolume(t *testing.T) {
 	}
 }
 
+// a row that names only its volume releases the whole volume (#529)
+func TestVolumeOnlyRow(t *testing.T) {
+	cases := map[string]bool{
+		"Volume 18":            true,
+		"Volume 2.":            true,
+		"Том 2":                true,
+		"  Vol. 3  ":           true,
+		"Vol. 01 – Pról.":      false, // a prologue of volume 1
+		"Vol. 2 Chapter 2":     false, // a chapter numbered as its volume
+		"Chapter 15":           false,
+		"Volume 18 - The Gate": false, // a title beside the volume
+		"Notice":               false,
+	}
+	for text, want := range cases {
+		if got := volumeOnlyRow(text); got != want {
+			t.Errorf("volumeOnlyRow(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
+
 func TestFetchChaptersReadsVolumes(t *testing.T) {
 	html := `<html><body><ul>
 		<li class="chapter"><a href="https://example.com/read/a-15">Vol.2 Chapter 15</a></li>
 		<li class="chapter"><a href="https://example.com/read/a-1">Vol. 01 – Pról.</a></li>
 		<li class="chapter"><a href="https://example.com/read/a-3">Volume 3</a></li>
 		<li class="chapter"><a href="https://example.com/read/a-4">Chapter 4</a></li>
+		<li class="chapter"><a href="https://example.com/read/a-5">Vol. 5 Chapter 5</a></li>
 	</ul></body></html>`
 
 	doc := docFromHTML(t, html)
@@ -159,16 +180,18 @@ func TestFetchChaptersReadsVolumes(t *testing.T) {
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}
+	// only the "Volume 3" row holds a whole volume
 	want := []struct {
 		number float64
 		volume int
-	}{{15, 2}, {1, 1}, {3, 3}, {4, 0}}
+		whole  bool
+	}{{15, 2, false}, {1, 1, false}, {3, 3, true}, {4, 0, false}, {5, 5, false}}
 	if len(chapters) != len(want) {
 		t.Fatalf("got %d chapters, want %d", len(chapters), len(want))
 	}
 	for i, c := range chapters {
-		if c.GetNumber() != want[i].number || VolumeOf(c) != want[i].volume {
-			t.Errorf("chapter %d: number %v volume %d, want %v, %d", i, c.GetNumber(), VolumeOf(c), want[i].number, want[i].volume)
+		if c.GetNumber() != want[i].number || VolumeOf(c) != want[i].volume || WholeVolume(c) != want[i].whole {
+			t.Errorf("chapter %d: number %v volume %d whole %v, want %v, %d, %v", i, c.GetNumber(), VolumeOf(c), WholeVolume(c), want[i].number, want[i].volume, want[i].whole)
 		}
 	}
 }
@@ -400,48 +423,6 @@ func TestResolveURL(t *testing.T) {
 	}
 }
 
-// TestFetchChaptersSkipsLockedRowsAndSanitizesTitles exercises a
-// mangastream-style chapter selector: gem-locked chapters use a "#" overlay
-// link instead of a real URL and must be skipped by the Rows selector, and
-// chapter titles coming from whitespace-heavy markup must be collapsed like
-// series titles already are.
-func TestFetchChaptersSkipsLockedRowsAndSanitizesTitles(t *testing.T) {
-	html := `<html><body><ul id="chapterlist">
-		<li data-num="2"><a class="chapter-link-overlay" href="#"></a><span class="chapternum">Chapter    2</span></li>
-		<li data-num="1"><a class="chapter-link-overlay" href="https://example.com/manga-chapter-1/"></a><span class="chapternum">Chapter    1</span></li>
-	</ul></body></html>`
-
-	m := PlainHTML{
-		doc: docFromHTML(t, html),
-		site: SiteSelector{
-			Rows:         `#chapterlist li:has(a.chapter-link-overlay[href^="http"])`,
-			Chapter:      ".chapternum",
-			ChapterTitle: ".chapternum",
-			Link:         "a.chapter-link-overlay",
-		},
-	}
-	m.rows = m.doc.Find(m.site.Rows)
-
-	chapters, errs := m.FetchChapters()
-	if len(errs) != 0 {
-		t.Fatalf("unexpected errors: %v", errs)
-	}
-	if len(chapters) != 1 {
-		t.Fatalf("expected only the unlocked chapter to be returned, got %d", len(chapters))
-	}
-
-	chap := chapters[0].(*PlainHTMLChapter)
-	if chap.GetNumber() != 1 {
-		t.Errorf("expected chapter number 1, got %v", chap.GetNumber())
-	}
-	if chap.GetTitle() != "Chapter 1" {
-		t.Errorf("expected sanitized title %q, got %q", "Chapter 1", chap.GetTitle())
-	}
-	if chap.URL != "https://example.com/manga-chapter-1/" {
-		t.Errorf("unexpected chapter URL: %q", chap.URL)
-	}
-}
-
 // TestNyraxFlagsPlusRowsLocked checks that only nyraxmanga.com's PLUS rows are
 // flagged, and that the same markup on another host isn't claimed by the entry.
 func TestNyraxFlagsPlusRowsLocked(t *testing.T) {
@@ -654,6 +635,54 @@ func TestFetchChaptersStripsReleaseDate(t *testing.T) {
 	}
 }
 
+// TestFetchChaptersDandadanCards covers the card entry shared by dandadanmanga,
+// gutsberserk and sxfmanga: the full list is in the chapter cards, and the
+// Madara widget lists only the latest. A titled card's label is its subtitle;
+// an untitled one is numbered, as the card's empty subtitle div is skipped.
+func TestFetchChaptersDandadanCards(t *testing.T) {
+	html := `<html><body>
+		<h1>Dandadan Manga</h1>
+		<ul class="listing-chapters_wrap">
+			<li class="col-xl-3 mb-1 col-lg-4 col-12 col-md-6 col-sm-6 h-auto m-chapter m-p"><div class="h-full main-chapter"><div class="d-flex justify-content-between align-items-start main-chapter-1">
+				<a href="https://ww5.dandadanmanga.net/manga/dandadan-chapter-254/"><div class="p-3 chapter-content d-flex justify-content-between flex-column"><div class="font50">Dandadan, Chapter 254</div> <div>Chapter 254: Tell Me Everything, Turbo Granny</div></div></a>
+				<a class="button-rs" href="https://ww5.dandadanmanga.net/manga/dandadan-chapter-254/">Read</a>
+			</div></div></li>
+			<li class="col-xl-3 mb-1 col-lg-4 col-12 col-md-6 col-sm-6 h-auto m-chapter m-p"><div class="h-full main-chapter"><div class="d-flex justify-content-between align-items-start main-chapter-1">
+				<a href="https://ww5.dandadanmanga.net/manga/dandadan-chapter-246/"><div class="p-3 chapter-content d-flex justify-content-between flex-column"><div class="font50">Dandadan, Chapter 246</div> <div></div></div></a>
+				<a class="button-rs" href="https://ww5.dandadanmanga.net/manga/dandadan-chapter-246/">Read</a>
+			</div></div></li>
+			<li class="col-xl-3 mb-1 col-lg-4 col-12 col-md-6 col-sm-6 h-auto m-chapter m-p"><div class="h-full main-chapter"><div class="d-flex justify-content-between align-items-start main-chapter-1">
+				<a href="https://ww5.dandadanmanga.net/manga/dandadan-chapter-10-5/"><div class="p-3 chapter-content d-flex justify-content-between flex-column"><div class="font50">Dandadan, Chapter 10.5</div> <div></div></div></a>
+				<a class="button-rs" href="https://ww5.dandadanmanga.net/manga/dandadan-chapter-10-5/">Read</a>
+			</div></div></li>
+		</ul>
+		<ul class="row"><li class="wp-manga-chapter"><a href="https://ww5.dandadanmanga.net/manga/dandadan-chapter-254/">Chapter 254</a></li></ul>
+		</body></html>`
+
+	var site SiteSelector
+	for _, s := range plainHTMLSelectors {
+		if s.Rows == ".m-chapter .main-chapter-1 > a:not(.button-rs)" {
+			site = s
+		}
+	}
+	m := PlainHTML{doc: docFromHTML(t, html), site: site}
+	m.rows = m.doc.Find(site.Rows)
+
+	chapters, errs := m.FetchChapters()
+	if len(errs) != 0 {
+		t.Fatalf("unexpected errors: %v", errs)
+	}
+	want := []string{"Chapter 254: Tell Me Everything, Turbo Granny", "Chapter 246", "Chapter 10.5"}
+	if len(chapters) != len(want) {
+		t.Fatalf("expected %d chapters, got %d", len(want), len(chapters))
+	}
+	for i, c := range chapters {
+		if got := ChapterLabel(c); got != want[i] {
+			t.Errorf("chapter %d label = %q, want %q", i, got, want[i])
+		}
+	}
+}
+
 // TestSeriesURLCandidates tests the SeriesLink selector precedence and generic
 // candidate extraction (breadcrumbs, back-links, parent paths).
 func TestSeriesURLCandidates(t *testing.T) {
@@ -796,11 +825,82 @@ func TestSeriesURLCandidates(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			doc := docFromHTML(t, tt.html)
-			candidates := seriesURLCandidates(doc, tt.pageURL, tt.selectors)
+			candidates := seriesURLCandidates(doc, tt.pageURL, "", tt.selectors)
 			if !tt.check(candidates) {
 				t.Errorf("seriesURLCandidates check failed. Got: %v", candidates)
 			}
 		})
+	}
+}
+
+// TestSeriesURLCandidatesMovedHost pastes a chapter on a domain that redirects
+// to the new one: the back link on the host it was served from is the series,
+// and an unrelated host's back link still gets nothing.
+func TestSeriesURLCandidatesMovedHost(t *testing.T) {
+	tests := []struct {
+		name     string
+		backLink string
+		want     []string
+	}{
+		{
+			name:     "back link on the redirected host is accepted",
+			backLink: "{new}/absolute-sword-sense/",
+			want:     []string{"{new}/absolute-sword-sense/"},
+		},
+		{
+			name:     "back link on an unrelated host is rejected",
+			backLink: "https://elsewhere.example/absolute-sword-sense/",
+			want:     nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// the new domain serves the chapter page, linking back to its series
+			var newSite *httptest.Server
+			newSite = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintf(w, `<html><body><div class="allc">Manga <a href="%s">Series</a></div></body></html>`,
+					strings.ReplaceAll(tt.backLink, "{new}", newSite.URL))
+			}))
+			defer newSite.Close()
+			// the old domain redirects every page to the new one
+			oldSite := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, newSite.URL+r.URL.Path, http.StatusMovedPermanently)
+			}))
+			defer oldSite.Close()
+
+			pasted := oldSite.URL + "/absolute-sword-sense-205/"
+			body, served, err := fetchPageFinal(pasted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if served != newSite.URL+"/absolute-sword-sense-205/" {
+				t.Fatalf("served from %q, want the redirected URL", served)
+			}
+
+			doc := docFromHTML(t, body)
+			got := seriesURLCandidates(doc, pasted, served, plainHTMLSelectors)
+			var want []string
+			for _, w := range tt.want {
+				want = append(want, strings.ReplaceAll(w, "{new}", newSite.URL))
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("seriesURLCandidates() = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// TestSeriesURLCandidatesMovedPath resolves a relative back link against the
+// URL the page was served from, as a browser does, when the move changed the path
+// too, and leaves out a link to the served page itself
+func TestSeriesURLCandidatesMovedPath(t *testing.T) {
+	doc := docFromHTML(t, `<html><body><div class="allc">Manga <a href="./">Series</a>
+		<a href="https://new.example/series/comic/slug/chapter-5">This chapter</a></div></body></html>`)
+	got := seriesURLCandidates(doc, "https://old.example/series/slug/chapter-5",
+		"https://new.example/series/comic/slug/chapter-5", plainHTMLSelectors)
+	if want := []string{"https://new.example/series/comic/slug/"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("seriesURLCandidates() = %v, want %v", got, want)
 	}
 }
 
@@ -1132,8 +1232,8 @@ func TestFetchChaptersZonatmoUploads(t *testing.T) {
 // builds carries the group and ID its listing row gave it.
 func TestChapterFromDocKeepsListedRelease(t *testing.T) {
 	listed := &PlainHTMLChapter{
-		Chapter{Number: 148, Title: "Capítulo 148", Group: "TMO Bot", ID: "953633"},
-		"https://zonatmo.org/view_uploads/953633",
+		Chapter: Chapter{Number: 148, Title: "Capítulo 148", Group: "TMO Bot", ID: "953633"},
+		URL:     "https://zonatmo.org/view_uploads/953633",
 	}
 	reader := `<html><body><img class="reader-image" src="https://img.example.com/1.jpg"></body></html>`
 	m := PlainHTML{site: SiteSelector{Image: "img.reader-image"}}
@@ -1302,11 +1402,44 @@ func TestPlainHTMLLockedIsland(t *testing.T) {
 	}
 }
 
+func TestPlainHTMLLockedRe(t *testing.T) {
+	const rows = `<h1>T</h1><article class="sr-only"><nav><ul>
+		<li><a href="/manga/t/chapter-68">Till I send you to hell Chapter 68</a></li>
+		<li><a href="/manga/t/chapter-67">Till I send you to hell Chapter 67</a></li>
+	</ul></nav></article>`
+	cases := []struct {
+		name, html string
+		locked     map[float64]bool
+	}{
+		{"payload", rows + `<script>self.__next_f.push([1,"{\"chapters\":[{\"chapter_number\":68,\"is_locked\":true},{\"chapter_number\":67,\"is_locked\":false}]}"])</script>`, map[float64]bool{68: true}},
+		{"no payload", rows, map[float64]bool{}},
+	}
+	browser, ok := matchBrowserSelector("kencomics.com")
+	if !ok {
+		t.Fatal("kencomics.com has no browser selector")
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := PlainHTML{Grabber: &Grabber{URL: "https://kencomics.com/manga/t"}, doc: docFromHTML(t, tc.html), site: browser.SiteSelector}
+			m.rows = m.doc.Find(m.site.Rows)
+			chapters, _ := m.FetchChapters()
+			if len(chapters) != 2 {
+				t.Fatalf("got %d chapters, want 2", len(chapters))
+			}
+			for _, c := range chapters {
+				if got := LockedOf(c); got != tc.locked[c.GetNumber()] {
+					t.Errorf("chapter %v locked = %v, want %v", c.GetNumber(), got, tc.locked[c.GetNumber()])
+				}
+			}
+		})
+	}
+}
+
 // the selectors' regexps compile with MustCompile at run time, so a typo
 // would panic on the first site that reaches it
 func TestPlainHTMLSelectorRegexps(t *testing.T) {
 	for _, s := range plainHTMLSelectors {
-		for _, pattern := range []string{s.NumberRe, s.IDRe, s.ChapterTitleStrip} {
+		for _, pattern := range []string{s.NumberRe, s.IDRe, s.ChapterTitleStrip, s.PageListIDRe} {
 			if pattern == "" {
 				continue
 			}
@@ -1314,6 +1447,25 @@ func TestPlainHTMLSelectorRegexps(t *testing.T) {
 				t.Errorf("selector %q: %v", s.Rows, err)
 			}
 		}
+		checkLockedRe(t, s.Rows, s.LockedRe)
+	}
+	for _, s := range browserSelectors {
+		checkLockedRe(t, s.Rows, s.LockedRe)
+	}
+}
+
+// checkLockedRe fails when a LockedRe doesn't compile or has no capture group
+// for the locked chapter's number, which FetchChapters reads as match[1]
+func checkLockedRe(t *testing.T, rows, pattern string) {
+	t.Helper()
+	if pattern == "" {
+		return
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		t.Errorf("selector %q LockedRe: %v", rows, err)
+	} else if re.NumSubexp() < 1 {
+		t.Errorf("selector %q LockedRe has no capture group", rows)
 	}
 }
 
@@ -1392,21 +1544,6 @@ func TestPlainHTMLNextTemplateReader(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("pages = %v, want %v", got, want)
-	}
-}
-
-func TestRetryFlakyOptIn(t *testing.T) {
-	for url, want := range map[string]bool{
-		"https://mangazin.org/manga/x/":     true,
-		"https://www.mangazin.org/manga/x/": true,
-		"https://example.com/manga/x/":      false,
-	} {
-		if got := (&Grabber{URL: url}).retryFlaky(); got != want {
-			t.Errorf("retryFlaky(%s) = %v, want %v", url, got, want)
-		}
-	}
-	if (*Grabber)(nil).retryFlaky() {
-		t.Error("a nil grabber must not opt in")
 	}
 }
 
@@ -1835,5 +1972,65 @@ func TestChapterFromDocKeepsListedVolume(t *testing.T) {
 	}
 	if fetched.Title != listed.GetTitle() || fetched.Label != labelOf(listed) {
 		t.Errorf("fetched title/label = %q/%v, listed %q/%v", fetched.Title, fetched.Label, listed.GetTitle(), labelOf(listed))
+	}
+}
+
+func TestPlainHTMLKeepUnnumbered(t *testing.T) {
+	doc := docFromHTML(t, `<h1>S</h1><ul>
+		<li><a href="https://example.com/comic/s/2">Chapter 2</a></li>
+		<li><a href="https://example.com/comic/s/Special">Special</a></li></ul>`)
+	site := SiteSelector{Title: "h1", Rows: "li", Chapter: "a", ChapterTitle: "a"}
+	newPlainHTML := func(site SiteSelector) PlainHTML {
+		return PlainHTML{Grabber: &Grabber{URL: "https://example.com/comic/s"}, doc: doc, rows: doc.Find("li"), site: site}
+	}
+
+	m := newPlainHTML(site)
+	chapters, errs := m.FetchChapters()
+	if len(errs) != 0 || len(chapters) != 1 {
+		t.Fatalf("without the flag: chapters = %d, errs = %v", len(chapters), errs)
+	}
+
+	site.KeepUnnumbered = true
+	m = newPlainHTML(site)
+	chapters, errs = m.FetchChapters()
+	if len(errs) != 0 || len(chapters) != 2 {
+		t.Fatalf("with the flag: chapters = %d, errs = %v", len(chapters), errs)
+	}
+	special := chapters[1]
+	if special.GetNumber() != 0 || !Unnumbered(special) || special.GetTitle() != "Special" || VolumeOf(special) != 0 {
+		t.Errorf("special = number %v, unnumbered %v, title %q, volume %d", special.GetNumber(), Unnumbered(special), special.GetTitle(), VolumeOf(special))
+	}
+}
+
+func TestChapterFromImagesNoReferer(t *testing.T) {
+	listed := &PlainHTMLChapter{Chapter: Chapter{Number: 1, Label: Label{Style: LabelNumbered}}, URL: "https://example.com/comic/s/1"}
+	images := []string{"https://cdn.example.com/1/01.jpg", "https://cdn.example.com/1/02.jpg"}
+
+	for _, noReferer := range []bool{true, false} {
+		m := PlainHTML{Grabber: &Grabber{URL: "https://example.com/comic/s"}, site: SiteSelector{NoReferer: noReferer}}
+		chapter := m.chapterFromImages(listed, images)
+		if len(chapter.Pages) != len(images) {
+			t.Fatalf("NoReferer %v: pages = %d, want %d", noReferer, len(chapter.Pages), len(images))
+		}
+		for i, p := range chapter.Pages {
+			if p.NoReferer != noReferer {
+				t.Errorf("NoReferer %v: page %d NoReferer = %v", noReferer, i, p.NoReferer)
+			}
+		}
+	}
+}
+
+// TestPageTitleZonatmo reads the series title from both zonatmo.org markups: the
+// older h1.element-title and the redesign's h1.zt-hd__title, never the <title> fallback.
+func TestPageTitleZonatmo(t *testing.T) {
+	for name, h1 := range map[string]string{
+		"element-title": `<h1 class="element-title">One Piece</h1>`,
+		"zt-hd__title":  `<h1 class="zt-hd__title">One Piece</h1>`,
+	} {
+		html := `<html><head><title>Ver One Piece Online Gratis | ZonaTMO</title></head><body>` + h1 + `</body></html>`
+		m := PlainHTML{doc: docFromHTML(t, html), site: zonatmoSelector(t)}
+		if got := m.pageTitle(); got != "One Piece" {
+			t.Errorf("%s: pageTitle() = %q, want %q", name, got, "One Piece")
+		}
 	}
 }

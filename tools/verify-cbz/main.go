@@ -2,51 +2,67 @@
 
 // verify-cbz checks that the given .cbz and .cbr files are real chapter
 // archives: they must exist, contain at least MinPages entries, and every
-// entry must be a non-empty image (JPG/PNG/GIF/WebP, checked by magic bytes)
-// whose extension matches its actual content. Both formats go through the
-// same checks; a .cbr is read with go-rar, anything else as a zip.
+// entry must be a non-empty image (JPG/PNG/GIF/WebP, SVG with -allow-svg,
+// checked by magic bytes) whose extension matches its actual content. Both
+// formats go through the same checks; a .cbr is read with go-rar, anything
+// else as a zip.
 //
 // AVIF entries are a failure by default: the downloader converts AVIF pages
 // to JPEG (--convert-images, on by default) precisely because no dedicated
 // e-reader can render them, so an AVIF entry means that conversion silently
 // didn't happen - the most likely cause being a build that lost its
 // "-tags nodynamic". Pass -allow-avif to check an archive downloaded with
-// --convert-images=none.
+// --convert-images=none. SVG entries are a failure the same way: the downloader
+// flattens SVG pages to JPEG by default, so one that is left means that
+// flattening failed. Pass -allow-svg to check an archive downloaded without svg
+// in --convert-images.
+//
+// A CDN's placeholder picture served for every page (a "404" image, say) is
+// valid on its own, so the pages of each chapter are compared by their bytes
+// with pagecheck's rule, which the downloader shares. A folder is a chapter
+// inside a volume or bundle archive, judged on its own; an archive with no
+// folders is one chapter. A chapter repeating a credits page once or twice is
+// fine.
 //
 // The downloader exits 0 even when individual chapters or pages fail, so
 // smoke tests must inspect the produced archives to detect broken sites.
 //
-// Usage: go run ./tools/verify-cbz [-allow-avif] file1.cbz [file2.cbr ...]
+// Usage: go run ./tools/verify-cbz [-allow-avif] [-allow-svg] file1.cbz [file2.cbr ...]
 package main
 
 import (
 	"archive/zip"
+	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	rar "github.com/elboletaire/go-rar"
 	"github.com/elboletaire/manga-downloader/packer/imgfmt"
+	"github.com/elboletaire/manga-downloader/pagecheck"
 )
 
 // MinPages is the minimum number of image entries a chapter archive must
 // contain to be considered valid.
 const MinPages = 3
 
-// headSize is what imgfmt.Sniff reads: AVIF and WebP are told apart by bytes 4-11.
-const headSize = 12
+// headSize is what imgfmt.Sniff reads at most, enough for an SVG's prolog.
+const headSize = imgfmt.HeadSize
 
 var allowAvif = flag.Bool("allow-avif", false, "accept AVIF entries (for archives downloaded with --convert-images=none)")
+var allowSvg = flag.Bool("allow-svg", false, "accept SVG entries (for archives downloaded without svg in --convert-images)")
 
 func main() {
 	flag.Parse()
 
 	if flag.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "usage: verify-cbz [-allow-avif] file1.cbz [file2.cbr ...]")
+		fmt.Fprintln(os.Stderr, "usage: verify-cbz [-allow-avif] [-allow-svg] file1.cbz [file2.cbr ...]")
 		os.Exit(2)
 	}
 
@@ -67,7 +83,7 @@ func main() {
 
 // verify reads the archive at path and checks its entries one at a time.
 func verify(path string) error {
-	c := &checker{}
+	c := &checker{folders: map[string]*pagecheck.Counter{}}
 	var err error
 	if strings.EqualFold(filepath.Ext(path), ".cbr") {
 		err = readCBR(path, c.check)
@@ -82,13 +98,15 @@ func verify(path string) error {
 }
 
 // checker applies the archive checks to one entry at a time, so an archive
-// never has to sit in memory.
+// never has to sit in memory. Only the digests of the pages are kept.
 type checker struct {
-	images int
+	images  int
+	folders map[string]*pagecheck.Counter
 }
 
-// check takes an entry's name and its leading bytes (at most headSize).
-func (c *checker) check(name string, head []byte) error {
+// check takes an entry's name, its leading bytes (at most headSize) and the
+// digest of its whole content.
+func (c *checker) check(name string, head []byte, sum pagecheck.Digest) error {
 	if len(head) == 0 {
 		return fmt.Errorf("entry %q is empty", name)
 	}
@@ -100,6 +118,9 @@ func (c *checker) check(name string, head []byte) error {
 	if format == "avif" && !*allowAvif {
 		return fmt.Errorf("entry %q is AVIF; it should have been converted to JPEG (pass -allow-avif if it was downloaded with --convert-images=none)", name)
 	}
+	if format == "svg" && !*allowSvg {
+		return fmt.Errorf("entry %q is SVG; it should have been flattened to JPEG (pass -allow-svg if it was downloaded without svg in --convert-images)", name)
+	}
 	// a page whose name disagrees with its bytes breaks reader software in
 	// confusing ways, and is exactly what a half-done conversion produces
 	if ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(name), ".")); ext != format {
@@ -107,21 +128,45 @@ func (c *checker) check(name string, head []byte) error {
 	}
 
 	c.images++
+	dir := path.Dir(name)
+	f, ok := c.folders[dir]
+	if !ok {
+		f = &pagecheck.Counter{}
+		c.folders[dir] = f
+	}
+	f.Add(sum)
 	return nil
 }
 
-// done applies the MinPages rule once every entry has been checked.
+// done applies the MinPages rule, then the pagecheck rule to each folder,
+// once every entry has been checked.
 func (c *checker) done() error {
 	if c.images < MinPages {
 		return fmt.Errorf("only %d image entries, expected at least %d", c.images, MinPages)
 	}
 
+	dirs := make([]string, 0, len(c.folders))
+	for dir := range c.folders {
+		dirs = append(dirs, dir)
+	}
+	sort.Strings(dirs)
+	for _, dir := range dirs {
+		err := c.folders[dir].Err()
+		if err == nil {
+			continue
+		}
+		if dir == "." {
+			return err
+		}
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+
 	return nil
 }
 
-// readCBZ calls visit with the head of every non-directory entry of the zip
-// at path, stopping at the first error.
-func readCBZ(path string, visit func(name string, head []byte) error) error {
+// readCBZ calls visit with the head and digest of every non-directory entry of
+// the zip at path, stopping at the first error.
+func readCBZ(path string, visit func(name string, head []byte, sum pagecheck.Digest) error) error {
 	r, err := zip.OpenReader(path)
 	if err != nil {
 		return fmt.Errorf("cannot open as zip: %w", err)
@@ -132,7 +177,7 @@ func readCBZ(path string, visit func(name string, head []byte) error) error {
 		if f.FileInfo().IsDir() {
 			continue
 		}
-		if err := visitEntry(f.Name, f.Open, false, visit); err != nil {
+		if err := visitEntry(f.Name, f.Open, visit); err != nil {
 			return err
 		}
 	}
@@ -140,10 +185,11 @@ func readCBZ(path string, visit func(name string, head []byte) error) error {
 	return nil
 }
 
-// readCBR calls visit with the head of every non-directory entry of the RAR
-// at path. Each entry is read to its end, so go-rar checks its CRC32; nothing
-// but the head is kept. Compressed entries can't be opened, and that's a failure.
-func readCBR(path string, visit func(name string, head []byte) error) error {
+// readCBR calls visit with the head and digest of every non-directory entry of
+// the RAR at path. Each entry is read to its end, so go-rar checks its CRC32;
+// nothing but the head and digest is kept. Compressed entries can't be opened,
+// and that's a failure.
+func readCBR(path string, visit func(name string, head []byte, sum pagecheck.Digest) error) error {
 	r, err := rar.OpenReader(path)
 	if err != nil {
 		return fmt.Errorf("cannot open as rar: %w", err)
@@ -154,7 +200,7 @@ func readCBR(path string, visit func(name string, head []byte) error) error {
 		if f.FileInfo().IsDir() {
 			continue
 		}
-		if err := visitEntry(f.Name, f.Open, true, visit); err != nil {
+		if err := visitEntry(f.Name, f.Open, visit); err != nil {
 			if errors.Is(err, rar.ErrAlgorithm) {
 				return fmt.Errorf("%s is a compressed RAR; only stored archives can be checked: %w", path, err)
 			}
@@ -165,9 +211,10 @@ func readCBR(path string, visit func(name string, head []byte) error) error {
 	return nil
 }
 
-// visitEntry opens one entry and passes its head to visit. With drain set it
-// then reads the rest, so go-rar checks the entry's CRC32 at EOF.
-func visitEntry(name string, open func() (io.ReadCloser, error), drain bool, visit func(name string, head []byte) error) error {
+// visitEntry opens one entry, reads it to its end and passes its head and
+// digest to visit. Reading to the end makes the zip and RAR readers check the
+// entry's CRC32 too.
+func visitEntry(name string, open func() (io.ReadCloser, error), visit func(name string, head []byte, sum pagecheck.Digest) error) error {
 	rc, err := open()
 	if err != nil {
 		return fmt.Errorf("entry %q: %w", name, err)
@@ -179,16 +226,14 @@ func visitEntry(name string, open func() (io.ReadCloser, error), drain bool, vis
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return fmt.Errorf("entry %q: %w", name, err)
 	}
-	if err := visit(name, head[:n]); err != nil {
-		return err
-	}
-	if !drain {
-		return nil
-	}
 
-	if _, err := io.Copy(io.Discard, rc); err != nil {
+	h := sha256.New()
+	h.Write(head[:n])
+	if _, err := io.Copy(h, rc); err != nil {
 		return fmt.Errorf("entry %q: %w", name, err)
 	}
 
-	return nil
+	var sum pagecheck.Digest
+	copy(sum[:], h.Sum(nil))
+	return visit(name, head[:n], sum)
 }

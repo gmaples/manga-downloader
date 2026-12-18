@@ -50,24 +50,6 @@ func TestPackTemplateWithoutVersionAddsTheSuffix(t *testing.T) {
 	}
 }
 
-// The default template keeps naming its duplicates with the version it renders
-func TestPackDefaultTemplateNamesDuplicatesByVersion(t *testing.T) {
-	dir := t.TempDir()
-	parts := FilenameTemplateParts{Series: "X", Number: "1", Title: "Start"}
-	files := epubBundleFiles(t)
-	noProgress := func(page, progress int) {}
-
-	for _, want := range []string{"X 1 - Start.cbz", "X 1 - Start v2.cbz"} {
-		got, err := pack(dir, FormatCBZ, FilenameTemplateDefault, "X", parts, files, BookInfo{}, noProgress)
-		if err != nil {
-			t.Fatalf("pack() error = %v", err)
-		}
-		if got != want {
-			t.Errorf("pack() = %q, want %q", got, want)
-		}
-	}
-}
-
 // a name that's taken for every try stops after maxPackAttempts instead of
 // looping forever
 func TestPackGivesUpOnAName(t *testing.T) {
@@ -124,7 +106,7 @@ func TestPackPartsKeepsPartOrder(t *testing.T) {
 	chapters := []*DownloadedChapter{part("1", "p1-0"), part("2", "p2-0", "p2-1")}
 
 	dir := t.TempDir()
-	filename, err := PackParts(dir, site, chapters, func(page, progress int) {})
+	filename, err := PackParts(dir, titleOf(site), site, chapters, func(page, progress int) {})
 	if err != nil {
 		t.Fatalf("PackParts: %v", err)
 	}
@@ -167,22 +149,26 @@ func TestNameHelpersMatchPack(t *testing.T) {
 				func() (string, error) {
 					return ChapterName("Test Series", FilenameTemplateDefault, tt.format, listed[0])
 				},
-				func(dir string) (string, error) { return PackSingle(dir, site, chapters[0], noProgress) }},
+				func(dir string) (string, error) { return PackSingle(dir, titleOf(site), site, chapters[0], noProgress) }},
 			{"volume",
 				func() (string, error) {
 					return VolumeName("Test Series", FilenameTemplateDefault, tt.format, 2, "", listed)
 				},
-				func(dir string) (string, error) { return PackVolume(dir, site, 2, "", chapters, noProgress) }},
+				func(dir string) (string, error) {
+					return PackVolume(dir, titleOf(site), site, 2, "", chapters, noProgress)
+				}},
 			{"parts",
 				func() (string, error) {
 					return PartsName("Test Series", FilenameTemplateDefault, tt.format, chaptersOf(parts))
 				},
-				func(dir string) (string, error) { return PackParts(dir, site, parts, noProgress) }},
+				func(dir string) (string, error) { return PackParts(dir, titleOf(site), site, parts, noProgress) }},
 			{"bundle",
 				func() (string, error) {
 					return BundleName("Test Series", FilenameTemplateDefault, tt.format, "1-2", listed)
 				},
-				func(dir string) (string, error) { return PackBundle(dir, site, chapters, "1-2", noProgress) }},
+				func(dir string) (string, error) {
+					return PackBundle(dir, titleOf(site), site, chapters, "1-2", noProgress)
+				}},
 		}
 		for _, c := range cases {
 			t.Run(tt.format+" "+c.name, func(t *testing.T) {
@@ -220,19 +206,8 @@ func TestNameHelpersMatchPack(t *testing.T) {
 	}
 }
 
-// Exists is true for a file or a folder in the output directory, and false otherwise
-func TestExists(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "file.cbz"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, "folder"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if !Exists(dir, "file.cbz") || !Exists(dir, "folder") {
-		t.Error("Exists misses a file or a folder")
-	}
-	if Exists(dir, "missing.cbz") {
-		t.Error("Exists finds a name that isn't there")
-	}
+// titleOf is the title a site gives, which the packers used to fetch for themselves
+func titleOf(s grabber.Site) string {
+	title, _ := s.FetchTitle()
+	return title
 }

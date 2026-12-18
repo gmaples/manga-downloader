@@ -3,9 +3,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,6 +16,8 @@ import (
 	"testing"
 
 	"github.com/elboletaire/manga-downloader/core"
+	"github.com/elboletaire/manga-downloader/pagecheck"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // withCatalog swaps the English catalog for the test and restores it after
@@ -87,49 +91,72 @@ func TestMsgUnknownKeyIsText(t *testing.T) {
 	}
 }
 
-func TestUIErr(t *testing.T) {
-	base := errors.New("boom")
-	err := uiErr("errors.enterURL", nil, base)
-
-	if want := "enter the URL of a series first"; err.Error() != want {
-		t.Errorf("Error() = %q, want %q", err.Error(), want)
-	}
-	if !errors.Is(err, base) {
-		t.Error("errors.Is does not reach the wrapped error")
-	}
-	if errors.Unwrap(err) != base {
-		t.Errorf("Unwrap() = %v, want %v", errors.Unwrap(err), base)
-	}
-	var ue *uiError
-	if !errors.As(err, &ue) || ue.Key != "errors.enterURL" {
-		t.Errorf("errors.As gave %v", ue)
-	}
-}
-
-func TestWindowError(t *testing.T) {
+func TestMarshalError(t *testing.T) {
 	t.Run("uiError", func(t *testing.T) {
 		want := msg("errors.enterURL", map[string]any{"n": 1})
-		got := windowError(uiErr("errors.enterURL", map[string]any{"n": 1}, errors.New("x")))
+		got := marshalError(uiErr("errors.enterURL", map[string]any{"n": 1}, errors.New("x")))
 		var back Message
-		if err := json.Unmarshal([]byte(got), &back); err != nil {
-			t.Fatalf("windowError = %q, not JSON: %v", got, err)
+		if err := json.Unmarshal(got, &back); err != nil {
+			t.Fatalf("marshalError = %q, not JSON: %v", got, err)
 		}
 		if !reflect.DeepEqual(back, Message{Key: want.Key, Args: map[string]any{"n": float64(1)}, Text: want.Text}) {
-			t.Errorf("windowError round-trips to %#v, want %#v", back, want)
+			t.Errorf("marshalError round-trips to %#v, want %#v", back, want)
 		}
 	})
 	t.Run("wrapped uiError", func(t *testing.T) {
 		wrapped := errors.Join(errors.New("other"), uiErr("errors.enterURL", nil, nil))
 		var back Message
-		if err := json.Unmarshal([]byte(windowError(wrapped)), &back); err != nil || back.Key != "errors.enterURL" {
-			t.Errorf("windowError(%v) = %q, want the message", wrapped, windowError(wrapped))
+		if err := json.Unmarshal(marshalError(wrapped), &back); err != nil || back.Key != "errors.enterURL" {
+			t.Errorf("marshalError(%v) = %q, want the message", wrapped, marshalError(wrapped))
 		}
 	})
 	t.Run("plain error", func(t *testing.T) {
-		if got := windowError(errors.New("plain")); got != "plain" {
-			t.Errorf("windowError = %q, want the text", got)
+		if got := marshalError(errors.New("plain")); got != nil {
+			t.Errorf("marshalError = %q, want nil so Wails marshals it", got)
 		}
 	})
+	t.Run("unmarshalable args", func(t *testing.T) {
+		if got := marshalError(uiErr("errors.enterURL", map[string]any{"f": func() {}}, nil)); got != nil {
+			t.Errorf("marshalError = %q, want nil so Wails marshals it", got)
+		}
+	})
+}
+
+// failingService fails with a wrapped message error, as a bound method does
+type failingService struct{}
+
+func (*failingService) Fail() error {
+	return fmt.Errorf("grouping: %w", uiErr("errors.enterURL", nil, nil))
+}
+
+// a BoundMethod's error reaches the window as marshalError's JSON, wrapped or not
+func TestBoundCallMarshalsWrappedMessage(t *testing.T) {
+	// Bindings.Add logs through the global application; the first New in the
+	// process wins, so a later test's options here would be ignored
+	_ = application.New(application.Options{Logger: slog.New(slog.DiscardHandler)})
+	bindings := application.NewBindings(nil, nil)
+	if err := bindings.Add(boundService(&failingService{})); err != nil {
+		t.Fatalf("bindings.Add() error = %v", err)
+	}
+	name := reflect.TypeOf(failingService{}).PkgPath() + ".failingService.Fail"
+	method := bindings.Get(&application.CallOptions{MethodName: name})
+	if method == nil {
+		t.Fatal("bound method not found")
+	}
+
+	_, err := method.Call(context.Background(), nil)
+	var callErr *application.CallError
+	if !errors.As(err, &callErr) {
+		t.Fatalf("Call() error = %v, want a *CallError", err)
+	}
+	cause, ok := callErr.Cause.(json.RawMessage)
+	if !ok {
+		t.Fatalf("Cause = %#v, want the marshaled message", callErr.Cause)
+	}
+	var back Message
+	if err := json.Unmarshal(cause, &back); err != nil || back.Key != "errors.enterURL" {
+		t.Errorf("Cause = %s, want the message JSON", cause)
+	}
 }
 
 // a uiErr keeps its key and English text, and its wrapped error
@@ -144,6 +171,7 @@ func TestUIErrKeysAndTexts(t *testing.T) {
 		{uiErr("errors.folderMissing", map[string]any{"path": "/x"}, nil), "errors.folderMissing", "the folder /x doesn't exist"},
 		{uiErr("errors.chapterMissing", map[string]any{"index": 3}, nil), "errors.chapterMissing", "chapter 3 is not in the list"},
 		{uiErr("errors.updateDownload", map[string]any{"reason": "boom"}, base), "errors.updateDownload", "couldn't download the update: boom"},
+		{uiErr("errors.enterURL", nil, base), "errors.enterURL", "enter the URL of a series first"},
 	}
 	for _, c := range cases {
 		var ue *uiError
@@ -158,14 +186,17 @@ func TestUIErrKeysAndTexts(t *testing.T) {
 	if !errors.Is(uiErr("errors.updateDownload", nil, base), base) {
 		t.Error("errors.Is does not reach the wrapped error")
 	}
+	if errors.Unwrap(uiErr("errors.enterURL", nil, base)) != base {
+		t.Error("Unwrap does not return the wrapped error")
+	}
 }
 
 // a shared error the window translates keeps its English text under its key
-func TestWindowErrorTranslatesSharedErrors(t *testing.T) {
-	got := windowError(fmt.Errorf("grouping: %w", core.ErrNoVolumes))
+func TestMarshalErrorTranslatesSharedErrors(t *testing.T) {
+	got := marshalError(fmt.Errorf("grouping: %w", core.ErrNoVolumes))
 	var back Message
-	if err := json.Unmarshal([]byte(got), &back); err != nil || back.Key != "errors.noVolumes" || back.Text != core.ErrNoVolumes.Error() {
-		t.Errorf("windowError = %q, want the errors.noVolumes message", got)
+	if err := json.Unmarshal(got, &back); err != nil || back.Key != "errors.noVolumes" || back.Text != core.ErrNoVolumes.Error() {
+		t.Errorf("marshalError = %q, want the errors.noVolumes message", got)
 	}
 }
 
@@ -183,6 +214,22 @@ func TestMessageOf(t *testing.T) {
 	}
 	if m := messageOf(core.ErrExists); m == nil || m.Key != "job.reason.exists" {
 		t.Errorf("ErrExists = %+v, want job.reason.exists", m)
+	}
+
+	all := messageOf(&pagecheck.Error{Same: 42, Pages: 42})
+	if all == nil || all.Key != "job.reason.placeholderAll" {
+		t.Fatalf("placeholder of every page = %+v, want job.reason.placeholderAll", all)
+	}
+	if want := "all 42 pages are the same image, probably the host's placeholder"; all.Text != want {
+		t.Errorf("Text = %q, want %q", all.Text, want)
+	}
+
+	most := messageOf(fmt.Errorf("x: %w", &pagecheck.Error{Same: 30, Pages: 42}))
+	if most == nil || most.Key != "job.reason.placeholderMost" {
+		t.Fatalf("wrapped placeholder of most pages = %+v, want job.reason.placeholderMost", most)
+	}
+	if want := "30 of 42 pages are the same image, probably the host's placeholder"; most.Text != want {
+		t.Errorf("Text = %q, want %q", most.Text, want)
 	}
 }
 
@@ -208,23 +255,13 @@ func inCatalog(key string) bool {
 	return false
 }
 
-func TestScanMessageKeys(t *testing.T) {
-	src := `msg("a.b", nil)
-uiErr("c.d", nil, err)
-msg(key, nil)
-other("e.f")`
-	got := scanMessageKeys(src)
-	if want := []string{"a.b", "c.d"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("scanMessageKeys = %v, want %v", got, want)
-	}
-}
-
 func TestMessageKeysExistInEnglish(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	checked := 0
+	seen := map[string]bool{}
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {
 			continue
@@ -235,9 +272,19 @@ func TestMessageKeysExistInEnglish(t *testing.T) {
 		}
 		for _, key := range scanMessageKeys(string(src)) {
 			checked++
+			seen[key] = true
 			if !inCatalog(key) {
 				t.Errorf("%s uses message key %q, missing from frontend/src/locales/en", file, key)
 			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no message keys found in the sources: the scan is broken")
+	}
+	// one key per call form, so a scan that matches only msg or only uiErr fails
+	for _, key := range []string{"errors.loadTitle", "errors.enterURL"} {
+		if !seen[key] {
+			t.Errorf("the scan found no %q, a key the sources pass to msg or uiErr", key)
 		}
 	}
 	t.Logf("checked %d message keys", checked)

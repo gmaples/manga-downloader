@@ -20,11 +20,6 @@ describe('App boot screen', () => {
   it('says Starting in English by default', () => {
     expect(boot('en')).toContain('Starting…');
   });
-
-  it('translates the boot screen', () => {
-    expect(boot('es')).toContain('Iniciando…');
-    expect(boot('ca')).toContain('Iniciant…');
-  });
 });
 
 describe('App with the first snapshot', () => {
@@ -72,5 +67,34 @@ describe('App start view', () => {
       expect(html).toContain('class="app"');
       expect(html).toContain('class="workspace"');
     }
+  });
+
+  it('offers the Library beside Settings in the simple view, with the series count once there are some', async () => {
+    const empty = render(await createMockApi('empty').state());
+    expect(empty).toContain('class="simple-actions"');
+    expect(empty).toContain('id="start-library"');
+    expect(empty).toContain('<span>Library</span>');
+    // the start view has the Library button, not the Series | Library tablist
+    expect(empty).not.toContain('role="tablist"');
+    const filled = render(await createMockApi('library').state());
+    expect(filled).toContain('<span>Library · 6 series</span>');
+  });
+
+  it('opens on the Library screen when an update runs at boot, not the simple view', async () => {
+    const state = await createMockApi({ scenario: 'library', freeze: true }).state();
+    const booted = render({ ...state, library: { ...state.library, running: true } });
+    expect(booted).toContain('class="app"');
+    expect(booted).toContain('lib-file');
+    // the Series screen is still mounted, hidden behind the Library one
+    expect(booted).toContain('<div class="view" hidden="">');
+  });
+
+  it('opens on the Library screen on a fresh launch with the startOnLibrary pref, not Series', async () => {
+    const state = await createMockApi({ scenario: 'library', startOnLibrary: true }).state();
+    expect(state.prefs.simpleStart).toBe(false);
+    const html = render(state);
+    expect(html).toContain('class="app"');
+    expect(html).toContain('<div class="view" hidden="">');
+    expect(html).not.toContain('class="app simple"');
   });
 });

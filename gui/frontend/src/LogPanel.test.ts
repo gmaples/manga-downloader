@@ -2,13 +2,13 @@ import { createElement, type MouseEvent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { I18nProvider } from './i18n/react';
-import { LogDrawer, StatusBar, updateClick } from './LogPanel';
+import { logShown, LogDrawer, logText, StatusBar, updateClick } from './LogPanel';
 import { KOFI_URL } from './links';
 import type { LogLine, Update } from './types';
 
 const RELEASE = 'https://github.com/elboletaire/manga-downloader/releases/tag/v1.12.0';
 
-function bar(overrides: { releaseURL?: string; update?: Update | null; log?: LogLine[] } = {}): string {
+function bar(overrides: { releaseURL?: string; update?: Update | null; log?: LogLine[]; open?: boolean } = {}): string {
   return renderToStaticMarkup(
     createElement(StatusBar, {
       log: [],
@@ -48,13 +48,25 @@ describe('StatusBar version', () => {
     expect(html.indexOf('update-badge')).toBeLessThan(html.indexOf('class="version"'));
   });
 
-  it('offers the one-click update only when the backend says it can', () => {
-    const url = 'https://github.com/elboletaire/manga-downloader/releases/latest';
-    const html = bar({ update: { latest: 'v1.13.0', url, oneClick: true } });
-    expect(html).toContain('update-badge');
-    expect(html).not.toContain('Update to');
-    // the dialog opens on click, so it isn't in the first render
-    expect(html).not.toContain('alertdialog');
+  it('counts the errors and warnings of the log on its toggle', () => {
+    const html = bar({
+      log: [
+        { level: 'error', text: 'a' },
+        { level: 'warn', text: 'b' },
+        { level: 'warn', text: 'c' },
+      ],
+    });
+    expect(html).toContain('aria-label="1 error"');
+    expect(html).toContain('aria-label="2 warnings"');
+  });
+
+  it('shows no count on the toggle while the log is clean', () => {
+    expect(bar()).not.toContain('count-badge');
+  });
+
+  it('titles the toggle with what a click does', () => {
+    expect(bar({ open: false })).toContain('title="Show the log"');
+    expect(bar({ open: true })).toContain('title="Hide the log"');
   });
 });
 
@@ -134,47 +146,13 @@ describe('StatusBar update prompt', () => {
   });
 });
 
-describe('StatusBar translations', () => {
-  const render = (lang: 'es' | 'ca', log: LogLine[]) =>
-    renderToStaticMarkup(
-      createElement(
-        I18nProvider,
-        { pref: lang, persist: async () => undefined, systemLanguages: ['en'] },
-        createElement(StatusBar, {
-          log,
-          version: 'v1.12.0',
-          releaseURL: '',
-          update: { latest: 'v1.13.0', url: 'https://example.com/latest', oneClick: false },
-          open: false,
-          onToggle: () => undefined,
-          onOpenURL: () => undefined,
-          onUpdate: () => Promise.resolve(),
-        }),
-      ),
-    );
-
-  it('shows the words and the plural counts in the chosen language', () => {
-    const html = render('es', [
-      { level: 'error', text: 'boom' },
-      { level: 'warn', text: 'careful' },
-      { level: 'warn', text: 'again' },
-    ]);
-    expect(html).toContain('Registro');
-    expect(html).toContain('aria-label="1 error"');
-    expect(html).toContain('aria-label="2 advertencias"');
-    expect(html).toContain('aria-label="Actualización disponible: v1.13.0"');
-    expect(render('es', [])).toContain('>Listo</span>');
-  });
-
-  it('translates the log toggle and the Catalan words', () => {
-    const html = render('ca', []);
-    expect(html).toContain('title="Mostra el registre"');
-    expect(html).toContain('>Preparat</span>');
-  });
-});
-
 describe('LogDrawer messages', () => {
-  const drawer = (log: LogLine[]) =>
+  const log: LogLine[] = [
+    { level: 'info', text: 'Loaded Naruto: 2 chapters' },
+    { level: 'warn', text: 'site check: timed out' },
+  ];
+
+  const drawer = () =>
     renderToStaticMarkup(
       createElement(
         I18nProvider,
@@ -183,18 +161,15 @@ describe('LogDrawer messages', () => {
       ),
     );
 
-  it('shows a message line in the chosen language, and the plain text without one', () => {
-    const html = drawer([
-      {
-        level: 'info',
-        text: 'Loaded Naruto: 2 chapters',
-        msg: { key: 'log.loaded', args: { title: 'Naruto', count: 2 }, text: 'Loaded Naruto: 2 chapters' },
-      },
-      { level: 'warn', text: 'site check: timed out' },
-    ]);
-    expect(html).toContain('Se ha cargado Naruto: 2 capítulos');
+  it('shows the log in English in a Spanish window, while its labels are translated', () => {
+    const html = drawer();
+    expect(html).toContain('Loaded Naruto: 2 chapters');
     expect(html).toContain('site check: timed out');
-    expect(html).not.toContain('Loaded Naruto');
+    expect(html).toContain('<h2>Registro</h2>');
+  });
+
+  it('copies the English lines, a warning marked with its level', () => {
+    expect(logText(log)).toBe('Loaded Naruto: 2 chapters\nWARN: site check: timed out');
   });
 });
 
@@ -217,5 +192,42 @@ describe('LogDrawer clear button', () => {
   it('disables Clear when the log is empty', () => {
     const html = drawer([]);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="Clear the log"/);
+  });
+});
+
+describe('the log the window shows', () => {
+  const SERIES: LogLine[] = [{ level: 'info', text: 'Loaded One Piece' }];
+  const LIBRARY: LogLine[] = [
+    { level: 'warn', text: 'skipping 2 locked chapters: 380-381' },
+    { level: 'info', text: 'Downloading 2 chapters of Black Clover' },
+  ];
+  const drawer = (log: LogLine[], onClear?: () => void) =>
+    renderToStaticMarkup(
+      createElement(
+        I18nProvider,
+        { pref: 'en', persist: async () => undefined, systemLanguages: ['en'] },
+        createElement(LogDrawer, { log, onClose: () => undefined, onClear }),
+      ),
+    );
+
+  it('is the Library log in the status bar and the drawer while the Library view is shown', () => {
+    const log = logShown('library', SERIES, LIBRARY);
+    const html = bar({ log });
+    expect(html).toContain('Downloading 2 chapters of Black Clover');
+    expect(html).not.toContain('Loaded One Piece');
+    expect(drawer(log)).toContain('skipping 2 locked chapters: 380-381');
+    expect(drawer(log)).not.toContain('Loaded One Piece');
+  });
+
+  it('is the Series log in the status bar and the drawer while the Series view is shown', () => {
+    const log = logShown('series', SERIES, LIBRARY);
+    expect(bar({ log })).toContain('Loaded One Piece');
+    expect(drawer(log, () => undefined)).toContain('Loaded One Piece');
+    expect(drawer(log)).not.toContain('Downloading 2 chapters of Black Clover');
+  });
+
+  it('leaves Clear out of the Library log, which has nothing to empty it', () => {
+    expect(drawer(LIBRARY)).not.toContain('title="Clear the log"');
+    expect(drawer(SERIES, () => undefined)).toContain('title="Clear the log"');
   });
 });

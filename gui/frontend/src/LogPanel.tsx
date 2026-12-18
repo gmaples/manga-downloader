@@ -1,6 +1,6 @@
 // The log lives in the status bar: its newest line is always in view, and the
-// whole of it opens as a drawer over the window. Warnings and errors are
-// counted on the toggle, so a problem isn't missed with the drawer closed.
+// whole of it opens as a drawer. Warnings and errors are counted on the toggle.
+// The Library view's update log goes through the same components.
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useI18n } from "./i18n/react";
@@ -16,8 +16,14 @@ import {
 } from "./icons";
 import { KOFI_URL, linkClick } from "./links";
 import { UpdateDialog } from "./UpdateDialog";
-import { say } from "./i18n";
+import { useCopy } from "./useCopy";
+import type { Section } from "./ViewSwitch";
 import type { LogLine, Update } from "./types";
+
+/** The log the status bar and the drawer show: the Library's while the Library view is shown, the Series' otherwise */
+export function logShown(view: Section, series: LogLine[], library: LogLine[]): LogLine[] {
+  return view === "library" ? library : series;
+}
 
 interface BarProps {
   log: LogLine[];
@@ -112,9 +118,9 @@ export function StatusBar({
       <span
         className={`last-line level-${lastLine?.level ?? "info"}`}
         aria-live="polite"
-        title={lastLine && say(t, lastLine.msg, lastLine.text)}
+        title={lastLine?.text}
       >
-        {lastLine ? say(t, lastLine.msg, lastLine.text) : t("log.ready")}
+        {lastLine ? lastLine.text : t("log.ready")}
       </span>
       <span className="version-group">
         {update && (
@@ -204,6 +210,13 @@ export function StatusBar({
   );
 }
 
+// the log for the clipboard: its English lines, a warning or error marked with its level
+export function logText(log: LogLine[]): string {
+  return log
+    .map((l) => (l.level === "info" ? l.text : `${l.level.toUpperCase()}: ${l.text}`))
+    .join("\n");
+}
+
 interface DrawerProps {
   log: LogLine[];
   onClose: () => void;
@@ -215,15 +228,15 @@ interface DrawerProps {
   onResize?: (px: number) => void;
   /** The height the user left it at */
   onCommit?: (px: number) => void;
-  /** Empties the log (api.clearLog) */
-  onClear: () => void;
+  /** Empties the log (api.clearLog); left out where the log can't be cleared, as the library's */
+  onClear?: () => void;
 }
 
 export function LogDrawer({ log, onClose, onClear, height, limits, onResize, onCommit }: DrawerProps) {
   const { t } = useI18n();
   const box = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLElement>(null);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy: copyText } = useCopy();
 
   // follow the newest line, unless the reader has scrolled up to read older ones
   useEffect(() => {
@@ -243,21 +256,7 @@ export function LogDrawer({ log, onClose, onClear, height, limits, onResize, onC
   }, []);
 
   const copy = () => {
-    const text = log
-      .map((l) => {
-        const shown = say(t, l.msg, l.text);
-        return l.level === "info"
-          ? shown
-          : `${l.level.toUpperCase()}: ${shown}`;
-      })
-      .join("\n");
-    navigator.clipboard?.writeText(text).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      },
-      () => undefined,
-    );
+    copyText(logText(log));
   };
 
   return (
@@ -295,15 +294,17 @@ export function LogDrawer({ log, onClose, onClear, height, limits, onResize, onC
           <CopyIcon size={14} />{" "}
           {copied ? t("common.copied") : t("common.copy")}
         </button>
-        <button
-          type="button"
-          className="btn ghost small"
-          onClick={onClear}
-          disabled={log.length === 0}
-          title={t("log.clearTitle")}
-        >
-          <TrashIcon size={14} /> {t("log.clear")}
-        </button>
+        {onClear !== undefined && (
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={onClear}
+            disabled={log.length === 0}
+            title={t("log.clearTitle")}
+          >
+            <TrashIcon size={14} /> {t("log.clear")}
+          </button>
+        )}
         <button
           type="button"
           className="btn ghost small icon-only"
@@ -322,7 +323,7 @@ export function LogDrawer({ log, onClose, onClear, height, limits, onResize, onC
             ) : line.level === "warn" ? (
               <AlertIcon size={13} />
             ) : null}
-            <span>{say(t, line.msg, line.text)}</span>
+            <span>{line.text}</span>
           </p>
         ))}
       </div>

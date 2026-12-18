@@ -9,5 +9,16 @@
   "resizeSide": "Змінити ширину бічної панелі",
   "download": "Завантажити",
   "running": "триває",
-  "finished": "завершено"
+  "finished": "завершено",
+  "view": {
+    "label": "Вигляд",
+    "series": "Серія",
+    "library": "Бібліотека",
+    "updating": "Бібліотека оновлюється"
+  },
+  "startLibrary": "Бібліотека",
+  "startLibraryCount_one": "Бібліотека · {{count}} серія",
+  "startLibraryCount_few": "Бібліотека · {{count}} серії",
+  "startLibraryCount_many": "Бібліотека · {{count}} серій",
+  "startLibraryCount_other": "Бібліотека · {{count}} серії"
 }

@@ -7,14 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/elboletaire/manga-downloader/http"
 )
 
-// Mangaball reads everything from mangaball.com's JSON API, as its HTML pages
-// sit behind a Turnstile challenge. Series URLs stay on .com: the image CDN
-// wants a mangaball.com Referer, which is the downloader's default one.
+// Mangaball reads everything from mangaball.net's JSON API, as its HTML pages
+// sit behind a Turnstile challenge. The image CDN wants the site's origin
+// (https://mangaball.net) as Referer, which the downloader sends by default.
 type Mangaball struct {
 	*Grabber
 	title string
@@ -25,24 +26,20 @@ type Mangaball struct {
 
 // mangaballAPI is the site's base URL for its API (a var so tests can point it
 // at a local server)
-var mangaballAPI = "https://api.mangaball.com/api/v1"
+var mangaballAPI = "https://api.mangaball.net/api/v1"
 
 // mangaballSite is the site's base URL, where the reader pages live (a var so
 // tests can point it at a local server)
-var mangaballSite = "https://mangaball.com"
+var mangaballSite = "https://mangaball.net"
 
 // mangaballChapterRe matches chapter URLs like
-// https://mangaball.com/chapter-detail/6a6711d656b91853f2dc9927 (www. and
+// https://mangaball.net/chapter-detail/6a6711d656b91853f2dc9927 (www. and
 // hex case handled inline via (?:www\.)? / (?i))
 var mangaballChapterRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?mangaball\.(com|net)/chapter-detail/([a-f0-9]+)`)
 
-// mangaballNetRe matches the host of mangaball.net URLs
-var mangaballNetRe = regexp.MustCompile(`(?i)//(?:www\.)?mangaball\.net`)
-
-// mangaballChapterURL checks if the URL is a chapter URL.
-func mangaballChapterURL(url string) bool {
-	return mangaballChapterRe.MatchString(url)
-}
+// mangaballHostRe matches the host of mangaball.com and mangaball.net URLs,
+// with or without www., which the Referer would otherwise carry
+var mangaballHostRe = regexp.MustCompile(`(?i)//(?:www\.)?mangaball\.(?:com|net)`)
 
 // mangaballMaxConcurrency caps the user's concurrency: the image CDN answers
 // 429 to bursts, and these values downloaded whole series cleanly.
@@ -87,6 +84,12 @@ type MangaballChapter struct {
 	URL string
 }
 
+// LinkedID returns the chapter id of a chapter link (/chapter-detail/{id}), ""
+// for any other URL
+func (m *Mangaball) LinkedID() string {
+	return strings.ToLower(submatch(mangaballChapterRe, m.pasted(), 2))
+}
+
 // Test returns true if the URL is a mangaball.com or mangaball.net URL
 func (m *Mangaball) Test() (bool, error) {
 	re := regexp.MustCompile(`mangaball\.(com|net)`)
@@ -94,7 +97,7 @@ func (m *Mangaball) Test() (bool, error) {
 }
 
 // resolveSeriesURL resolves a chapter URL to the series URL if needed, and
-// moves mangaball.net URLs to mangaball.com, whose Referer the image CDN wants.
+// moves mangaball.com URLs to mangaball.net, the site's current host.
 func (m *Mangaball) resolveSeriesURL() error {
 	if match := mangaballChapterRe.FindStringSubmatch(m.URL); match != nil {
 		detail, err := m.chapterDetail(match[2])
@@ -108,7 +111,7 @@ func (m *Mangaball) resolveSeriesURL() error {
 		return nil
 	}
 
-	m.URL = mangaballNetRe.ReplaceAllString(m.URL, "//mangaball.com")
+	m.URL = mangaballHostRe.ReplaceAllString(m.URL, "//mangaball.net")
 	return nil
 }
 
@@ -275,7 +278,7 @@ func (m Mangaball) FetchChapter(f Filterable) (*Chapter, error) {
 
 // titleID returns the title's internal id (a 24-char hex ObjectId suffixed
 // to the series slug, e.g. "6a5ffe5d90273b5b995225d2" for
-// https://mangaball.com/title-detail/baki-gaiden-shin-chiharu-6a5ffe5d90273b5b995225d2/)
+// https://mangaball.net/title-detail/baki-gaiden-shin-chiharu-6a5ffe5d90273b5b995225d2/)
 func (m Mangaball) titleID() (string, error) {
 	re := regexp.MustCompile(`[0-9a-f]{24}`)
 	matches := re.FindAllString(m.URL, -1)

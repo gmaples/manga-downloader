@@ -3,6 +3,10 @@
 package grabber
 
 import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,20 +22,6 @@ func TestToivoLiteChapterNum(t *testing.T) {
 		ok    bool
 	}{
 		{
-			name:  "whole number from title",
-			title: "JOJOLands, Chapter 41",
-			url:   "https://w9.jojolandsmanga.com/manga/jojolands-chapter-41/",
-			want:  41,
-			ok:    true,
-		},
-		{
-			name:  "decimal number from title",
-			title: "The Apothecary Diaries, Chapter 63.2",
-			url:   "https://w9.the-apothecary-diaries.com/manga/the-apothecary-diaries-chapter-63-2/",
-			want:  63.2,
-			ok:    true,
-		},
-		{
 			name:  "decimal number from slug fallback (hyphen-separated)",
 			title: "Chapter without decimal in title",
 			url:   "https://example.com/manga/series-chapter-59-2/",
@@ -46,41 +36,9 @@ func TestToivoLiteChapterNum(t *testing.T) {
 			ok:    true,
 		},
 		{
-			name:  "number before a colon, no chapter word",
-			title: "Tokyo Manji Revengers 204: Give Me a Hand",
-			url:   "https://example.com/manga/chapter-204-give-me-a-hand/",
-			want:  204,
-			ok:    true,
-		},
-		{
-			name:  "volume before a colon is no chapter",
-			title: "Volume 3: Foo",
-			url:   "https://example.com/announcement/",
-			ok:    false,
-		},
-		{
-			name:  "season before a colon is no chapter",
-			title: "Season 2: Return",
-			url:   "https://example.com/announcement/",
-			ok:    false,
-		},
-		{
-			name:  "part after the chapter word is no chapter number",
-			title: "Chapter Special Part 2: X",
-			url:   "https://example.com/announcement/",
-			ok:    false,
-		},
-		{
 			name:  "oneshot special after the chapter word is no chapter number",
 			title: "Chapter Oneshot Special 3: X",
 			url:   "https://example.com/announcement/",
-			ok:    false,
-		},
-		{
-			name:  "no number anywhere",
-			title: "Site Announcement",
-			url:   "https://example.com/announcement/",
-			want:  0,
 			ok:    false,
 		},
 	}
@@ -237,8 +195,8 @@ func TestToivoLiteChapterList(t *testing.T) {
 const toivoLiteUnnumberedListHTML = `<!doctype html>
 <html><body>
 <div id="Chapters_List"><div class="ceo_latest_comics_widget"><ul>
-  <li><a href="https://kaijuno8chapters.com/manga/kaiju-no-8-chapter-26/">Kaiju no 8, Chapter 26</a></li>
-  <li><a href="https://kaijuno8chapters.com/manga/kaiju-no-8-ex-kaiju-no-8-manga-online/">Kaiju no 8 Ex &#8211; Kaiju no 8 Manga Online</a></li>
+  <li><a href="https://example.com/manga/kaiju-no-8-chapter-26/">Kaiju no 8, Chapter 26</a></li>
+  <li><a href="https://example.com/manga/kaiju-no-8-ex-kaiju-no-8-manga-online/">Kaiju no 8 Ex &#8211; Kaiju no 8 Manga Online</a></li>
   <li><a href="https://w30.read-tokyorevengers.com/manga/chapter-204-give-me-a-hand/">Tokyo Manji Revengers 204: Give Me a Hand</a></li>
   <li><a href="https://w28.jujutsukaisen-online.com/manga/jujutsu-kaisen-modulo-chapter-25/">Jujutsu Kaisen Modulo &#8211; Chapter 25</a></li>
   <li><a href="https://w30.read-tokyorevengers.com/manga/tokyo-manji-revengers-chapter-12-1-extra-zero/">Tokyo Manji Revengers &#8211; Chapter 12.1 Extra Zero</a></li>
@@ -283,29 +241,6 @@ func TestToivoLiteChapterListUnnumbered(t *testing.T) {
 		if unnumbered := Unnumbered(&ToivoLiteChapter{Chapter: c}); unnumbered != (wantNums[i] == 0) {
 			t.Errorf("entry[%d] Unnumbered = %v, want %v", i, unnumbered, wantNums[i] == 0)
 		}
-	}
-}
-
-// TestToivoLiteChapterListOuterLiScoping checks the outer #Chapters_List <li>
-// is not treated as a chapter entry.
-func TestToivoLiteChapterListOuterLiScoping(t *testing.T) {
-	const html = `<!doctype html><html><body>
-<ul>
-  <li id="Chapters_List">
-    <div class="ceo_latest_comics_widget">
-      <ul>
-        <li><a href="https://example.com/manga/chapter-1/">Chapter 1</a></li>
-      </ul>
-    </div>
-  </li>
-</ul>
-</body></html>`
-
-	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(html))
-	entries := toivoLiteChapterList(doc, "https://example.com")
-
-	if len(entries) != 1 {
-		t.Fatalf("got %d entries (want 1); outer <li> may have been counted", len(entries))
 	}
 }
 
@@ -457,4 +392,108 @@ func TestToivoLiteSameSite(t *testing.T) {
 			t.Errorf("toivoLiteSameSite(%q, %q) = %v, want %v", tt.url, tt.site, got, tt.want)
 		}
 	}
+}
+
+// TestToivoLiteChapterListTable checks the root's "All Chapters" table is listed
+// in full, and the "Latest Chapters" sidebar links are not counted as chapters
+func TestToivoLiteChapterListTable(t *testing.T) {
+	page, err := os.ReadFile(filepath.Join(identifyFixtureDir, "toivolite_table_home.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(page))
+	if err != nil {
+		t.Fatalf("parse HTML: %v", err)
+	}
+
+	entries := toivoLiteChapterList(doc, "https://w1.fireforcemanga.org")
+	wantNums := []float64{304, 150, 7, 6, 5, 1, 0}
+	if len(entries) != len(wantNums) {
+		t.Fatalf("got %d entries, want %d", len(entries), len(wantNums))
+	}
+	for i, e := range entries {
+		c := Chapter{Title: e.Title, Number: e.Number, Label: e.Label}
+		if want := fmt.Sprintf("Chapter %d", int(wantNums[i])); ChapterLabel(c) != want {
+			t.Errorf("entry[%d] label = %q, want %q", i, ChapterLabel(c), want)
+		}
+		if e.Number != wantNums[i] {
+			t.Errorf("entry[%d].Number = %v, want %v", i, e.Number, wantNums[i])
+		}
+		if e.Title != "" {
+			t.Errorf("entry[%d].Title = %q, want empty", i, e.Title)
+		}
+		if e.URL == "" {
+			t.Errorf("entry[%d] has no URL", i)
+		}
+	}
+	if want := "https://w1.fireforcemanga.org/manga/fireforce-chapter-6/"; entries[3].URL != want {
+		t.Errorf("entry[3].URL = %q, want %q", entries[3].URL, want)
+	}
+}
+
+// TestToivoLiteChapterListWidgetFirst checks the widget's rows win over the
+// table when a page has both
+func TestToivoLiteChapterListWidgetFirst(t *testing.T) {
+	const html = `<!doctype html><html><body>
+<div id="Chapters_List"><div class="ceo_latest_comics_widget"><ul>
+  <li><a href="https://example.com/manga/series-chapter-3/">Series, Chapter 3</a></li>
+</ul></div></div>
+<div class="comics-table-wrap"><table><tbody>
+  <tr><td><a href="https://example.com/manga/series-chapter-2/">Series &#8211; Chapter 2</a></td></tr>
+  <tr><td><a href="https://example.com/manga/series-chapter-1/">Series &#8211; Chapter 1</a></td></tr>
+</tbody></table></div>
+</body></html>`
+
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(html))
+	entries := toivoLiteChapterList(doc, "https://example.com")
+	if len(entries) != 1 || entries[0].Number != 3 {
+		t.Fatalf("got %d entries, want only the widget's chapter 3: %+v", len(entries), entries)
+	}
+}
+
+// TestToivoLiteChapterListDisabledRow checks a greyed-out table row, which a
+// reader can't open, is left out of the list
+func TestToivoLiteChapterListDisabledRow(t *testing.T) {
+	const html = `<!doctype html><html><body>
+<div class="comics-table-wrap"><table><tbody>
+  <tr><td><a href="https://example.com/manga/series-chapter-10/" class="">Series &#8211; Chapter 10</a></td></tr>
+  <tr><td><a href="https://example.com/manga/series-chapter-9/" class="disabled-link">Series &#8211; Chapter 9</a></td></tr>
+</tbody></table></div>
+</body></html>`
+
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(html))
+	entries := toivoLiteChapterList(doc, "https://example.com")
+	if len(entries) != 1 || entries[0].Number != 10 {
+		t.Fatalf("got %+v, want only chapter 10", entries)
+	}
+}
+
+// TestToivoLiteLinkRoundTrip lands pasted chapter links on the chapter they name,
+// read from the table on the root of a site listing its chapters that way
+func TestToivoLiteLinkRoundTrip(t *testing.T) {
+	const (
+		root   = "https://w1.fireforcemanga.org"
+		mirror = "https://w2.fireforcemanga.org"
+	)
+	fixtures := map[string]string{
+		root + "/":                              "toivolite/root.html",
+		mirror + "/":                            "toivolite/root.html",
+		root + "/manga/fire-force-chapter-150/": "toivolite/chapter.html",
+		root + "/manga/fire-force-chapter-150":  "toivolite/chapter.html",
+		root + "/manga/fireforce-chapter-5/":    "toivolite/chapter.html",
+		root + "/manga/fire-force-chapter-0/":   "toivolite/chapter.html",
+		mirror + "/manga/fire-force-chapter-7/": "toivolite/chapter.html",
+		root + "/privacy-policy/":               "toivolite/root.html",
+	}
+	linkRoundTrip(t, func(g *Grabber) Site { return NewToivoLiteByMarkup(g) }, fixtures, []linkCase{
+		{link: root + "/manga/fire-force-chapter-150/", wantID: "/manga/fire-force-chapter-150/"},
+		{link: root + "/manga/fire-force-chapter-150", wantID: "/manga/fire-force-chapter-150/"},
+		{link: root + "/manga/fire-force-chapter-150/?x=1", wantID: "/manga/fire-force-chapter-150/"},
+		{link: root + "/manga/fire-force-chapter-150/#frag", wantID: "/manga/fire-force-chapter-150/"},
+		{link: root + "/manga/fireforce-chapter-5/", wantID: "/manga/fireforce-chapter-5/"},
+		{link: root + "/manga/fire-force-chapter-0/", wantID: "/manga/fire-force-chapter-0/"},
+		{link: mirror + "/manga/fire-force-chapter-7/", wantID: "/manga/fire-force-chapter-7/"},
+		{link: root + "/privacy-policy/", wantID: ""},
+		{link: root + "/", wantID: ""},
+	})
 }

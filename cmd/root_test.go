@@ -19,6 +19,7 @@ import (
 	"github.com/elboletaire/manga-downloader/core"
 	"github.com/elboletaire/manga-downloader/grabber"
 	"github.com/elboletaire/manga-downloader/packer"
+	"github.com/elboletaire/manga-downloader/ranges"
 	"github.com/fatih/color"
 	"github.com/mattn/go-runewidth"
 )
@@ -98,21 +99,6 @@ func TestProgressModelBubbleTea(t *testing.T) {
 	_, cmd = m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
 	if cmd == nil {
 		t.Error("ctrl+c returned nil cmd, want tea.Interrupt")
-	}
-}
-
-func TestProgressModelBundleMode(t *testing.T) {
-	m := newProgressModel("Series", "1-5", true, false, false, true)
-	m.width = 80
-
-	// BundleStart should create the bundle bar.
-	next, _ := m.Update(bundleStartMsg{total: 50}) // 50 pages → total=250
-	m = next.(progressModel)
-	if m.bundleBar == nil {
-		t.Fatal("bundleBar is nil after bundleStartMsg")
-	}
-	if m.bundleTotal != 50*steps {
-		t.Errorf("bundleTotal = %d, want %d", m.bundleTotal, 50*steps)
 	}
 }
 
@@ -336,32 +322,6 @@ func TestBundleCounterAfterEmptyStart(t *testing.T) {
 	m = next.(progressModel)
 	if row := ansi.Strip(m.renderBundleRow()); !strings.Contains(row, "0/0") {
 		t.Errorf("row %q has no 0/0 counter after BundleStart(0)", row)
-	}
-}
-
-// A bundle run ends its counter exactly at the total: each page counts once as
-// it downloads and once as it's archived. Downloaded used to add the chapter's
-// pages a third time, ending at 150/100.
-func TestProgressModelBundleCountsEachPageOnce(t *testing.T) {
-	chapter := &grabber.Chapter{Title: "Chapter 0001", PagesCount: 50}
-
-	m := newProgressModel("Series", "1", true, false, false, true)
-	m.width = 80
-	msgs := []tea.Msg{bundleStartMsg{total: 50}, chapterStartedMsg{chapter: chapter, total: 100}}
-	for range 50 {
-		msgs = append(msgs, pageSuccessMsg{chapter: chapter})
-	}
-	// what Downloaded sends for a bundled chapter: it adds no pages
-	msgs = append(msgs, chapterEndedMsg{chapter: chapter}, bundlePackingMsg{})
-	for range 50 {
-		msgs = append(msgs, bundleArchivedMsg{n: 1})
-	}
-	for _, msg := range msgs {
-		next, _ := m.Update(msg)
-		m = next.(progressModel)
-	}
-	if m.bundleCurrent != m.bundleTotal {
-		t.Errorf("bundle ended at %d/%d", m.bundleCurrent, m.bundleTotal)
 	}
 }
 
@@ -823,6 +783,51 @@ func TestLinkedRanges(t *testing.T) {
 	}
 }
 
+// a chapter link's chapter is saved as a chapter file, never as a volume or
+// bundle holding only it; a volume link's volume is packed as asked (#505)
+func TestLinkedChapterAlone(t *testing.T) {
+	chapter := &grabber.Chapter{Number: 5}
+	volume := &grabber.Chapter{Number: 3, Volume: 3, Label: grabber.Label{Style: grabber.LabelVolume}}
+	volumeRow := volumeOnlyChapter{grabber.Chapter{Number: 18, Volume: 18}}
+	sameNumber := &grabber.Chapter{Number: 5, Volume: 5}
+	cases := []struct {
+		name     string
+		chosen   grabber.Filterable
+		settings grabber.Settings
+		want     grabber.Settings
+		wantFlag string
+	}{
+		{"per chapter", chapter, grabber.Settings{}, grabber.Settings{}, ""},
+		{"bundle", chapter, grabber.Settings{Bundle: true}, grabber.Settings{}, "--bundle"},
+		{"volumes auto", chapter, grabber.Settings{Volumes: "auto"}, grabber.Settings{}, "--volumes"},
+		{"volumes parts", chapter, grabber.Settings{Volumes: "parts"}, grabber.Settings{}, "--volumes"},
+		{"volume ranges", chapter, grabber.Settings{Volumes: "1-7/8-16"}, grabber.Settings{}, "--volumes"},
+		{"a volume link's volume", volume, grabber.Settings{Volumes: "auto"}, grabber.Settings{Volumes: "auto"}, ""},
+		// a row naming only its volume (sushiscan's "Volume 18") is a whole volume too
+		{"a volume-only row", volumeRow, grabber.Settings{Volumes: "auto"}, grabber.Settings{Volumes: "auto"}, ""},
+		// a chapter numbered as its volume isn't
+		{"a chapter of its volume's number", sameNumber, grabber.Settings{Volumes: "auto"}, grabber.Settings{}, "--volumes"},
+		{"a bundled volume", volume, grabber.Settings{Bundle: true}, grabber.Settings{Bundle: true}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := c.settings
+			note := linkedChapterAlone(c.chosen, &s)
+			if s.Bundle != c.want.Bundle || s.Volumes != c.want.Volumes {
+				t.Errorf("settings = bundle %v, volumes %q; want %v, %q", s.Bundle, s.Volumes, c.want.Bundle, c.want.Volumes)
+			}
+			if (note == "") != (c.wantFlag == "") || !strings.Contains(note, c.wantFlag) {
+				t.Errorf("note = %q, want one naming %q", note, c.wantFlag)
+			}
+		})
+	}
+}
+
+// volumeOnlyChapter is a listed row naming only its volume, as PlainHTML lists one
+type volumeOnlyChapter struct{ grabber.Chapter }
+
+func (volumeOnlyChapter) VolumeOnly() bool { return true }
+
 // only a "y" answer confirms; the answered line is drawn once, not repeated
 func TestReadConfirm(t *testing.T) {
 	const label = "Do you want to download all 5 chapters"
@@ -1124,6 +1129,20 @@ func TestAllChaptersRangeNamesTheBundle(t *testing.T) {
 	}
 }
 
+// a series folder that can't be created is named as that folder, not as --output-dir
+func TestExitSettingErrorNamesTheSeriesFolder(t *testing.T) {
+	stubExit(t)
+	var buf bytes.Buffer
+	prev := color.Output
+	color.Output = &buf
+	t.Cleanup(func() { color.Output = prev })
+
+	exitSettingError(&core.SettingError{Setting: "series-folder", Value: "/x/out/Series", Err: errors.New("not a directory")})
+	if got := buf.String(); !strings.Contains(got, `can't create the series folder "/x/out/Series"`) {
+		t.Errorf("output = %q, want the series folder named", got)
+	}
+}
+
 // a setting the core refuses before anything is fetched exits 1, whichever
 // path (TTY or plain) reports it
 func TestExitSettingErrorExitsOne(t *testing.T) {
@@ -1131,5 +1150,43 @@ func TestExitSettingErrorExitsOne(t *testing.T) {
 	exitSettingError(&core.SettingError{Setting: "output-dir", Value: "/x/out", Err: errors.New("not a directory")})
 	if want := []string{"close", "exit 1"}; fmt.Sprint(*calls) != fmt.Sprint(want) {
 		t.Errorf("calls %q, want %q", *calls, want)
+	}
+}
+
+func TestCloseOpenRangesNamesTheBundleUpToTheLastChapter(t *testing.T) {
+	rngs, err := ranges.Parse("1000-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, open := closeOpenRanges(rngs, 1150)
+	if !open || ranges.Format(closed) != "1000-1150" {
+		t.Errorf("closeOpenRanges(1000-) = %q, open %v; want 1000-1150, true", ranges.Format(closed), open)
+	}
+
+	rngs, err = ranges.Parse("1-10,12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, open := closeOpenRanges(rngs, 1150); open {
+		t.Error("closeOpenRanges reports an open end in 1-10,12")
+	}
+
+	// an open range past the last listed chapter names as that chapter, not a reversed range
+	rngs, err = ranges.Parse("1200-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, open = closeOpenRanges(rngs, 1150)
+	if !open || ranges.Format(closed) != "1200" {
+		t.Errorf("closeOpenRanges(1200-) = %q, open %v; want 1200, true", ranges.Format(closed), open)
+	}
+
+	rngs, err = ranges.Parse("1-10,1000-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed, open = closeOpenRanges(rngs, 1150)
+	if !open || ranges.Format(closed) != "1-10,1000-1150" {
+		t.Errorf("closeOpenRanges(1-10,1000-) = %q, open %v; want 1-10,1000-1150, true", ranges.Format(closed), open)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -105,6 +106,55 @@ func TestWordPressCategoryHiddenImages(t *testing.T) {
 	pages := wpPageImages(doc)
 	if len(pages) != 1 || pages[0].URL != "https://cdn.test/01.jpg" {
 		t.Fatalf("got %+v, want only 01.jpg", pages)
+	}
+}
+
+// TestWordPressCategoryLoadingImageSkipped: the reader's loading spinner sits in
+// the post body as an SVG, which must never be packed as a page
+func TestWordPressCategoryLoadingImageSkipped(t *testing.T) {
+	tests := []struct {
+		name string
+		html string
+		want []string
+	}{
+		{
+			name: "spinner in #readerarea-loading",
+			html: `<div class="entry-content"><div id="readerarea"></div>
+				<div id="readerarea-loading"><img src="https://cdn.test/themes/readerarea.svg"/></div>
+				<img src="https://cdn.test/01.jpg"></div>`,
+			want: []string{"https://cdn.test/01.jpg"},
+		},
+		{
+			name: "SVG outside the loader is skipped too",
+			html: `<div class="entry-content"><img src="https://cdn.test/spinner.svg"><img src="https://cdn.test/01.jpg"></div>`,
+			want: []string{"https://cdn.test/01.jpg"},
+		},
+		{
+			name: "SVG placeholder with the real page in data-src",
+			html: `<div class="entry-content"><img src="https://cdn.test/ph.svg?ver=1" data-src="https://cdn.test/01.jpg"></div>`,
+			want: []string{"https://cdn.test/01.jpg"},
+		},
+		{
+			name: "pages without a loader are untouched",
+			html: `<div class="entry-content"><img src="https://cdn.test/01.jpg"><img src="https://cdn.test/02.png"></div>`,
+			want: []string{"https://cdn.test/01.jpg", "https://cdn.test/02.png"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc, err := goquery.NewDocumentFromReader(strings.NewReader(tt.html))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, p := range wpPageImages(doc) {
+				got = append(got, p.URL)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("wpPageImages() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -317,5 +367,48 @@ func TestWordPressCategoryLazyPlaceholders(t *testing.T) {
 		if p.URL != want[i] {
 			t.Errorf("page %d = %q, want %q", i, p.URL, want[i])
 		}
+	}
+}
+
+// TestWordPressCategoryLinkRoundTrip lands a post link on its post through the
+// category's listing, and names nothing for the archive. The www. host shares the
+// fixtures, as REST URLs follow the pasted host.
+func TestWordPressCategoryLinkRoundTrip(t *testing.T) {
+	const (
+		site     = "https://animeallstar30.com"
+		category = site + "/category/one-piece-espanol/"
+		post     = site + "/one-piece-manga-1200/"
+	)
+	fixtures := map[string]string{
+		category:                       "wordpresscategory/category.html",
+		post:                           "wordpresscategory/post.html",
+		site + "/one-piece-manga-1200": "wordpresscategory/post.html",
+		site + "/wp-json/wp/v2/posts/9818?_fields=categories":                             "wordpresscategory/post-categories.json",
+		site + "/wp-json/wp/v2/posts?categories=3&per_page=100&_fields=link,title&page=1": "wordpresscategory/posts.json",
+	}
+	for u, name := range fixtures {
+		fixtures[strings.Replace(u, site, "https://www.animeallstar30.com", 1)] = name
+	}
+
+	linkRoundTrip(t, func(g *Grabber) Site { return NewWordPressCategory(g) }, fixtures, []linkCase{
+		{link: post, wantID: "/one-piece-manga-1200/"},
+		{link: site + "/one-piece-manga-1200", wantID: "/one-piece-manga-1200/"},
+		{link: post + "?x=1#p", wantID: "/one-piece-manga-1200/"},
+		{link: "https://www.animeallstar30.com/one-piece-manga-1200/", wantID: "/one-piece-manga-1200/"},
+		{link: category, wantID: ""},
+	})
+}
+
+// TestWordPressCategoryLinkedIDNeedsListedPost names a post only when the listing
+// numbers it: a news post in the category has no chapter to land on.
+func TestWordPressCategoryLinkedIDNeedsListedPost(t *testing.T) {
+	const listed = "/one-piece-manga-1200/"
+	link := "https://animeallstar30.com/one-piece-manga-1201-anuncio/"
+	w := NewWordPressCategory(&Grabber{URL: link, link: link})
+	w.post = true
+	w.chapters = Filterables{&WordPressCategoryChapter{Chapter: Chapter{ID: listed}}}
+
+	if got := w.LinkedID(); got != "" {
+		t.Errorf("LinkedID() of an unlisted post = %q, want none", got)
 	}
 }
