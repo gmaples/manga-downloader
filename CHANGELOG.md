@@ -21,11 +21,18 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v29.0.0-series-folders.59 (2026-12-18): log file on a first launch, macOS
+
+Build 58 plus one fix: the app makes its config folder before it opens
+`log.txt`, so a first launch no longer logs "the log isn't saved to a file".
+Built for macOS (universal) on Greg's Mac, since GitHub's macOS runners had
+no capacity that day (build 58 was built there too).
+
 ## v29.0.0-series-folders.58 (2026-12-18): upstream v29.0.0 merged, macOS
 
 Upstream's master as of 2026-12-18 (`610e5b4`, v29.0.0 and 2 commits, 115
 commits since `aa9a55d`) merged into the fork. Built for macOS (universal) on
-GitHub's macOS runner by `fork-macos.yaml`.
+Greg's Mac, since GitHub's macOS runners had no capacity that day.
 
 - His Library mode (`series.yaml`, the `library` command and the app's Library
   view), the app on Wails 3, the placeholder page check, the challenge page
