@@ -336,6 +336,7 @@ func registeredSites(g *Grabber, plainHTML *PlainHTML) []Site {
 		NewMangaHub(g),
 		NewKomaVerse(g),
 		NewGroupLe(g),
+		NewReiManga(g),
 		NewFansubsCat(g),
 		NewM440(g),
 		NewToonkotsu(g),

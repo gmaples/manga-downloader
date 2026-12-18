@@ -103,7 +103,7 @@ work was planned from.
 
 ## Features
 
-- **[606 supported sites](#supported-sites)**, from big aggregators to small
+- **[607 supported sites](#supported-sites)**, from big aggregators to small
   scanlation groups.
 - In the app, **paste a URL and it loads**: the series, its chapters and the
   languages and scanlation groups it offers appear on their own.
@@ -430,7 +430,7 @@ environment variables and the [library](docs/cli.md#library), with its
 ## Supported sites
 
 <details>
-<summary><b>Show all 606 supported sites</b></summary>
+<summary><b>Show all 607 supported sites</b></summary>
 <br>
 
 | Site | Notes | Last verified |
@@ -886,6 +886,7 @@ environment variables and the [library](docs/cli.md#library), with its
 | [readkagura.com](https://readkagura.com) | English, single series | 2026-12-07 |
 | [readmanga18.com](https://readmanga18.com) | English, NSFW | 2026-12-07 |
 | [readspyxfamilymanga.com](https://readspyxfamilymanga.com) | English, single series, use a chapter URL | 2026-12-07 |
+| [reimanga.net](https://reimanga.net) | English | 2026-12-18 |
 | [reapertrans.com](https://reapertrans.com) | Thai | 2026-12-07 |
 | [remanga.org](https://remanga.org) | ReManga, Russian | 2026-12-10 |
 | [resetscans.net](https://www.resetscans.net) | English, Reset Scans | 2026-12-15 |

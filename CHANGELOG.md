@@ -21,6 +21,14 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v29.0.0-series-folders.62 (2026-12-18): reimanga.net, macOS
+
+Build 61 plus a reader for reimanga.net. Its chapter pages hold no images:
+each chapter is handed to a reader on another host, which serves the pages
+as image links or as byte ranges of one pack file. Before this the generic
+reader saved the site's two logo images as every chapter. Checked live on
+Dr. Stone chapters 1, 100 and 234. Built for macOS on Greg's Mac.
+
 ## v29.0.0-series-folders.61 (2026-12-18): Series folders on by default, macOS
 
 Build 60 plus: the app's *Series folders* starts on (Greg, 2026-12-18). A

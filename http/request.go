@@ -391,7 +391,10 @@ func doRequest(t string, params Params) (body io.ReadCloser, header http.Header,
 	// the response is the last hop's, so its cookies belong to that host
 	collectCookies(resp, resp.Request.URL.Hostname())
 
-	if resp.StatusCode != 200 {
+	// a 206 is the answer to a Range the caller asked for (a page that is a
+	// byte range of a pack file), never accepted otherwise
+	partial := resp.StatusCode == http.StatusPartialContent && req.Header.Get("Range") != ""
+	if resp.StatusCode != 200 && !partial {
 		// drain a bounded amount before closing so the connection can go
 		// back to the pool instead of being torn down on every failure. A
 		// 403 or 451 is read further, for a page naming a region block.

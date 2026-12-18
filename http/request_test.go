@@ -730,3 +730,30 @@ func TestGetFinalReturnsRedirectedURL(t *testing.T) {
 		t.Errorf("GetFinal() final URL = %q, want %q", finalURL, want)
 	}
 }
+
+// A 206 is accepted only as the answer to a Range the request sent
+func TestRequestPartialContentNeedsRange(t *testing.T) {
+	shortenRetries(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusPartialContent)
+		io.WriteString(w, "part")
+	}))
+	defer srv.Close()
+
+	body, err := Get(RequestParams{URL: srv.URL, Headers: map[string]string{"Range": "bytes=0-3"}})
+	if err != nil {
+		t.Fatalf("a 206 to a Range request failed: %v", err)
+	}
+	got, _ := io.ReadAll(body)
+	body.Close()
+	if string(got) != "part" {
+		t.Errorf("body = %q, want %q", got, "part")
+	}
+
+	_, err = Get(RequestParams{URL: srv.URL, DisableRetry: true})
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusPartialContent {
+		t.Errorf("a 206 without a Range gave %v, want a 206 StatusError", err)
+	}
+}
