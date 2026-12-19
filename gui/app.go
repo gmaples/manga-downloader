@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -74,6 +75,9 @@ type App struct {
 	fetch     func(ctx context.Context, pkg, sums *Asset) (string, error)
 	install   func(string) error
 	quit      func()
+	// libraryNamed is set once the library's output-dir is named, so a later read
+	// doesn't write it back after the user removed it by hand
+	libraryNamed atomic.Bool
 
 	// saveMu serialises writes to gui.json, so two saves can't race a rename
 	saveMu sync.Mutex
@@ -89,6 +93,8 @@ type App struct {
 // the pushes once the window exists.
 func newApp(ctrl *Controller, s sink, prefsPath, tag, version string) *App {
 	updateCtx, cancelUpdate := context.WithCancel(context.Background())
+	// the library is read at session start, so the first State already counts its series
+	_, _ = ctrl.lib.refresh(false)
 	return &App{
 		ctrl:         ctrl,
 		sink:         s,
@@ -135,7 +141,8 @@ func (a *App) launch() {
 // push, because they can be thousands of entries long while the rest of the
 // state is small; so are the chapter marks, compared by content.
 func (a *App) pump() {
-	var sentSel, sentLog uint64
+	var sentSel, sentLog, sentLib, sentLibLog uint64
+	var sentLibRun *LibraryRunDTO
 	var sentMarks, sentNotes []string
 	for {
 		select {
@@ -170,6 +177,19 @@ func (a *App) pump() {
 			sentNotes = n
 			a.sink.Emit("markNotes", n)
 		}
+		if g := a.ctrl.lib.generation(); g != sentLib {
+			sentLib = g
+			a.sink.Emit("library", a.ctrl.lib.snapshot())
+		}
+		// an update is sent when it changed, as a progress tick changes it; its log has an event of its own
+		if run := a.LibraryRun(); sentLibRun == nil || !reflect.DeepEqual(*sentLibRun, run) {
+			sentLibRun = &run
+			a.sink.Emit("libraryRun", run)
+		}
+		if g := a.ctrl.libraryLogGen(); g != sentLibLog {
+			sentLibLog = g
+			a.sink.Emit("libraryLog", a.LibraryLog())
+		}
 
 		select {
 		case <-time.After(a.interval):
@@ -177,6 +197,12 @@ func (a *App) pump() {
 			return
 		}
 	}
+}
+
+// start is called once the window is up. It starts the pushes.
+func (a *App) start() {
+	go sweepUpdateDirs(os.TempDir())
+	a.launch()
 }
 
 // SetSystemLocale is called by the window once it's up, with the system's
@@ -198,13 +224,16 @@ func (a *App) checkUpdates() {
 
 // shutdown stops the pushes before the window goes away, then cancels any run
 // and closes the browser, as the controller's Shutdown does
-func (a *App) shutdown(context.Context) {
-	a.stopOnce.Do(func() { close(a.stop) })
-	a.cancelUpdate()
-	// events still in flight (a load finishing, a push) must not reach a
-	// window that's going away
-	a.sink.Close()
-	a.ctrl.Shutdown()
+func (a *App) shutdown() {
+	// once: a second call would wait on the browser's close again
+	a.stopOnce.Do(func() {
+		close(a.stop)
+		a.cancelUpdate()
+		// events still in flight (a load finishing, a push) must not reach a
+		// window that's going away
+		a.sink.Close()
+		a.ctrl.Shutdown()
+	})
 }
 
 // State is everything the window shows except the chapter list, the
@@ -274,6 +303,8 @@ type State struct {
 	BrowserAlert string `json:"browserAlert"`
 	// BrowserAlertMsg is BrowserAlert as a message, when there's an alert
 	BrowserAlertMsg *Message `json:"browserAlertMsg,omitempty"`
+	// Library is the library's summary: its entry count and the update's state
+	Library LibraryStateDTO `json:"library"`
 	// FilenameTemplateDefault is the template a blank option stands for, and
 	// FilenameTemplateWarning what is wrong with the current one, "" when nothing
 	FilenameTemplateDefault string `json:"filenameTemplateDefault"`
@@ -395,17 +426,15 @@ type ChapterDTO struct {
 	// Unnumbered is set for a chapter the site lists without a number: it
 	// is grouped with no other chapter in a parts run
 	Unnumbered bool `json:"unnumbered,omitempty"`
-	// Linked is set for the volume the loaded volume link names: it starts
-	// selected, and the list opens on it
+	// Linked is set for the chapter or volume the loaded link names: it
+	// starts selected, and the list opens on it
 	Linked bool `json:"linked,omitempty"`
 }
 
-// LogDTO is one line of the log. Msg is set when the window translates the
-// line; Text stays the English text (for copying the log).
+// LogDTO is one line of the log, in English
 type LogDTO struct {
-	Level string   `json:"level"`
-	Text  string   `json:"text"`
-	Msg   *Message `json:"msg,omitempty"`
+	Level string `json:"level"`
+	Text  string `json:"text"`
 }
 
 // State returns the window's state
@@ -438,6 +467,7 @@ func (a *App) State() State {
 		BrowserVisibleAuto: c.BrowserVisibleAuto(),
 
 		FilenameTemplateDefault: packer.FilenameTemplateDefault,
+		Library:                 c.libraryStateDTO(),
 	}
 	// a bundle's name is always distinct, and a volume template needs .Volume;
 	// a parts run names its files as chapters
@@ -510,7 +540,7 @@ func (a *App) Log() []LogDTO {
 	}
 	out := make([]LogDTO, 0, len(lines))
 	for _, l := range lines {
-		out = append(out, LogDTO{Level: logLevelName(l.Level), Text: l.Text, Msg: l.Msg})
+		out = append(out, LogDTO{Level: logLevelName(l.Level), Text: l.Text})
 	}
 
 	return out
@@ -640,9 +670,25 @@ func (a *App) SetUILanguage(lang string) error {
 }
 
 // SetSimpleStart sets whether the window shows the simple view while nothing is
-// loaded. It's never refused while busy; a load started keeps the full view.
+// loaded. It's never refused while busy; a load started keeps the full view. It
+// stays off while the window opens on the Library (see SetStartOnLibrary).
 func (a *App) SetSimpleStart(on bool) error {
-	a.ctrl.SetPrefs(func(p *PrefsDTO) { p.SimpleStart = on })
+	a.ctrl.SetPrefs(func(p *PrefsDTO) { p.SimpleStart = on && !p.StartOnLibrary })
+	a.save()
+
+	return nil
+}
+
+// SetStartOnLibrary sets whether a fresh launch opens on the Library view. Turning
+// it on turns the simple view off, as that view hides the Library switch. It's
+// never refused while busy.
+func (a *App) SetStartOnLibrary(on bool) error {
+	a.ctrl.SetPrefs(func(p *PrefsDTO) {
+		p.StartOnLibrary = on
+		if on {
+			p.SimpleStart = false
+		}
+	})
 	a.save()
 
 	return nil
@@ -673,7 +719,7 @@ func (a *App) save() {
 	a.saveMu.Lock()
 	defer a.saveMu.Unlock()
 	if err := saveOptions(a.prefsPath, optionsOf(a.ctrl.Settings()), a.ctrl.Prefs()); err != nil {
-		a.ctrl.addMsg(LogWarn, msg("log.saveFailed", map[string]any{"reason": err.Error()}))
+		a.ctrl.addLog(LogWarn, "could not save the options: "+err.Error())
 	}
 }
 
@@ -681,8 +727,8 @@ func (a *App) save() {
 // and starting at the current one. A picked folder becomes the output folder; "" means the
 // picker was cancelled.
 func (a *App) ChooseFolder(title string) (string, error) {
-	if a.ctrl.Loading() {
-		return "", errBusy
+	if a.ctrl.Busy() {
+		return "", a.ctrl.busyError()
 	}
 	current := optionsOf(a.ctrl.Settings()).OutputDir
 	dir, err := a.sink.ChooseDirectory(title, existingDir(current))
@@ -719,24 +765,22 @@ func existingDir(dir string) string {
 // folder, in the system's file manager
 func (a *App) OpenFolder(id int) error {
 	dir := openFolderDir(optionsOf(a.ctrl.Settings()).OutputDir, a.ctrl.Destination(), a.ctrl.GroupSummary(id))
-	abs, err := filepath.Abs(dir)
+	abs, err := folderPath(dir)
 	if err != nil {
 		return err
-	}
-	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
-		return uiErr("errors.folderMissing", map[string]any{"path": abs}, nil)
 	}
 
 	return openInFileManager(abs)
 }
 
-// openInFileManager opens dir for OpenFolder. It's startFileManager on the
+// openInFileManager opens dir for OpenFolder. It's openPath on the
 // desktop; the Android app swaps in its bridge, which has no file manager to start.
-var openInFileManager = startFileManager
+var openInFileManager = openPath
 
-// startFileManager starts the platform's file manager on dir without waiting
-// for it, since some of them (explorer) never exit with a clean status
-func startFileManager(dir string) error {
+// openPath opens a folder in the system's file manager, or a file in its
+// handler, without waiting for it, since some of them (explorer) never exit
+// with a clean status
+func openPath(path string) error {
 	name := "xdg-open"
 	switch runtime.GOOS {
 	case "windows":
@@ -744,7 +788,7 @@ func startFileManager(dir string) error {
 	case "darwin":
 		name = "open"
 	}
-	cmd := exec.Command(name, dir)
+	cmd := exec.Command(name, path)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -789,16 +833,16 @@ func (a *App) Update() error {
 		return uiErr("errors.updateBusy", nil, nil)
 	}
 	defer a.updating.Store(false)
-	if a.ctrl.Running() {
+	if a.ctrl.Busy() {
 		return a.failUpdate(uiErr("errors.updateWaitDownload", nil, nil))
 	}
 
-	a.ctrl.addMsg(LogInfo, msg("log.downloadingUpdate", map[string]any{"version": u.Latest}))
+	a.ctrl.addLog(LogInfo, "Downloading the update "+u.Latest+"…")
 	path, err := a.fetch(a.updateCtx, u.Installer, u.Sums)
 	if err != nil {
 		return a.failUpdate(uiErr("errors.updateDownload", map[string]any{"reason": err.Error()}, err))
 	}
-	if a.ctrl.Running() {
+	if a.ctrl.Busy() {
 		_ = removeUpdateDir(filepath.Dir(path))
 		return a.failUpdate(uiErr("errors.updateMeanwhile", nil, nil))
 	}
@@ -812,6 +856,11 @@ func (a *App) Update() error {
 		return err
 	} else if err != nil {
 		_ = removeUpdateDir(filepath.Dir(path))
+		var ue *uiError
+		if errors.As(err, &ue) {
+			return a.failUpdate(err)
+		}
+
 		return a.failUpdate(uiErr("errors.updateInstaller", map[string]any{"reason": err.Error()}, err))
 	}
 	if a.quit != nil {
@@ -821,14 +870,9 @@ func (a *App) Update() error {
 	return nil
 }
 
-// failUpdate logs an update error in the window's language and returns it
+// failUpdate logs an update error in English and returns it
 func (a *App) failUpdate(err error) error {
-	var ue *uiError
-	if errors.As(err, &ue) {
-		a.ctrl.addMsg(LogError, ue.Message)
-	} else {
-		a.ctrl.addLog(LogError, err.Error())
-	}
+	a.ctrl.addLog(LogError, err.Error())
 
 	return err
 }

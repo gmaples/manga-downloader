@@ -84,7 +84,6 @@
 ## Назви параметрів
 
 - Series folders: Папки для серій
-- Guess language: Визначати мову
 - Skip existing files: Пропускати наявні файли
 - Age check / I am over: Перевірка віку / Мені вже виповнилося
 - Format: Формат; Folder (raw images): Папка

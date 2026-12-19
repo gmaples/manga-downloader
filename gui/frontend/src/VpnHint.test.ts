@@ -23,6 +23,8 @@ async function panel(over: Partial<State>): Promise<string> {
       I18nProvider,
       { pref: 'en', persist: async () => {} },
       createElement(ChapterPanel, {
+        library: null,
+        onAddToLibrary: () => new Promise<never>(() => {}),
         state,
         chapters,
         selected: [],

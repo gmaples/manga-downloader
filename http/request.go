@@ -57,9 +57,10 @@ func (r RequestParams) GetReferer() string {
 	return r.Referer
 }
 
-// userAgent is sent with every request: some sites block Go's default
-// "Go-http-client" user agent with a 403/500
-const userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
+// UserAgent is sent with every request: some sites block Go's default
+// "Go-http-client" user agent with a 403/500. Chrome sends its version as
+// four parts (major.0.0.0); zonatmo.org's Cloudflare 403s a two-part "Chrome/126.0".
+const UserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 // defaultAccept is sent unless RequestParams.Accept overrides it
 const defaultAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
@@ -192,7 +193,7 @@ func SetRoundTripper(rt http.RoundTripper) {
 // exponential backoff. Both GET and POST are retried safely: POST bodies are
 // rebuilt from params on each attempt so the body reader is never exhausted.
 // Retrying is skipped when RequestParams.DisableRetry is true.
-func request(t string, params Params) (io.ReadCloser, http.Header, error) {
+func request(t string, params Params) (io.ReadCloser, http.Header, string, error) {
 	rp, _ := params.(RequestParams)
 	attempts := maxAttempts
 	if rp.DisableRetry {
@@ -212,13 +213,13 @@ func request(t string, params Params) (io.ReadCloser, http.Header, error) {
 			}
 		}
 
-		body, header, retryAfterDelay, retryable, err := doRequest(t, params)
+		body, header, finalURL, retryAfterDelay, retryable, err := doRequest(t, params)
 		if err == nil {
-			return body, header, nil
+			return body, header, finalURL, nil
 		}
 		lastErr = err
 		if !retryable {
-			return nil, nil, err
+			return nil, nil, "", err
 		}
 		// honour a Retry-After delay if the server sent one; it replaces
 		// the exponential delay for the next attempt. This loop can't be
@@ -230,21 +231,104 @@ func request(t string, params Params) (io.ReadCloser, http.Header, error) {
 
 	// with a single attempt nothing was retried, so don't claim otherwise
 	if attempts == 1 {
-		return nil, nil, lastErr
+		return nil, nil, "", lastErr
 	}
-	return nil, nil, fmt.Errorf("giving up after %d attempts: %w", attempts, lastErr)
+	return nil, nil, "", fmt.Errorf("giving up after %d attempts: %w", attempts, lastErr)
+}
+
+// maxRedirects is the limit http.Client applies by default
+const maxRedirects = 10
+
+// redirectPolicy follows redirects like http.Client does, also keeping the
+// cookies each hop sets (a 307 can set a clearance cookie the next hop needs).
+// The caller's Cookie is resent on the origin's site, winning by name.
+func redirectPolicy(explicit, origHost string) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		}
+		collectCookies(req.Response, via[len(via)-1].URL.Hostname())
+		host := req.URL.Hostname()
+		cookies := sessionCookies(host)
+		if explicit != "" && inDomain(host, origHost) {
+			cookies = mergeCookies(explicit, cookies)
+		}
+		if cookies != "" {
+			req.Header.Set("Cookie", cookies)
+		}
+		return nil
+	}
+}
+
+// explicitCookie returns the Cookie header the caller set in headers, whatever
+// the case of its name, or "" when it set none
+func explicitCookie(headers map[string]string) string {
+	for k, v := range headers {
+		if strings.EqualFold(k, "Cookie") {
+			return v
+		}
+	}
+	return ""
+}
+
+// mergeCookies joins a "name=value; ..." header with the session's cookies,
+// keeping the explicit cookie where both name the same one
+func mergeCookies(explicit, session string) string {
+	pairs := cookiePairs(explicit)
+	names := map[string]bool{}
+	for _, p := range pairs {
+		names[cookieName(p)] = true
+	}
+	for _, p := range cookiePairs(session) {
+		if !names[cookieName(p)] {
+			pairs = append(pairs, p)
+		}
+	}
+	return strings.Join(pairs, "; ")
+}
+
+// cookiePairs splits a "name=value; ..." header into its non-empty pairs
+func cookiePairs(header string) []string {
+	var pairs []string
+	for _, p := range strings.Split(header, ";") {
+		if p = strings.TrimSpace(p); p != "" {
+			pairs = append(pairs, p)
+		}
+	}
+	return pairs
+}
+
+func cookieName(pair string) string {
+	name, _, _ := strings.Cut(pair, "=")
+	return name
+}
+
+// inDomain reports whether host is domain or one of its subdomains
+func inDomain(host, domain string) bool {
+	return host == domain || strings.HasSuffix(host, "."+domain)
+}
+
+// collectCookies stores the cookies a response sets. A Domain is kept only
+// when it covers host and has a dot, so a response can't plant cookies for
+// another site or a public suffix like "com"; otherwise it belongs to host
+func collectCookies(resp *http.Response, host string) {
+	for _, c := range resp.Cookies() {
+		domain := strings.TrimPrefix(c.Domain, ".")
+		if domain == "" || !strings.Contains(domain, ".") || !inDomain(host, domain) {
+			domain = host
+		}
+		SetCookie(domain, c.Name, c.Value)
+	}
 }
 
 // doRequest performs a single attempt and reports whether to retry, plus any
 // server-requested delay (Retry-After). The request is built fresh on every
 // call so the body reader is never exhausted across retries.
-func doRequest(t string, params Params) (body io.ReadCloser, header http.Header, retryAfter time.Duration, retryable bool, err error) {
+func doRequest(t string, params Params) (body io.ReadCloser, header http.Header, finalURL string, retryAfter time.Duration, retryable bool, err error) {
 	tr := roundTripper
 	if tr == nil {
 		tr = transport
 	}
-	client := &http.Client{Transport: tr}
-
 	rp, _ := params.(RequestParams)
 
 	var reqBody io.Reader
@@ -257,9 +341,9 @@ func doRequest(t string, params Params) (body io.ReadCloser, header http.Header,
 	req, err := http.NewRequest(t, params.GetURL(), reqBody)
 	if err != nil {
 		// malformed URL: never going to succeed
-		return nil, nil, 0, false, err
+		return nil, nil, "", 0, false, err
 	}
-	req.Header.Set("User-Agent", sessionUserAgent(userAgent))
+	req.Header.Set("User-Agent", sessionUserAgent(UserAgent))
 	if cookies := sessionCookies(req.URL.Hostname()); cookies != "" {
 		req.Header.Set("Cookie", cookies)
 	}
@@ -288,6 +372,7 @@ func doRequest(t string, params Params) (body io.ReadCloser, header http.Header,
 		req.Header.Set(k, v)
 	}
 
+	client := &http.Client{Transport: tr, CheckRedirect: redirectPolicy(explicitCookie(rp.Headers), req.URL.Hostname())}
 	resp, err := client.Do(req)
 	if err != nil {
 		// transport-level failures (connection reset, timeout, DNS hiccup)
@@ -297,21 +382,19 @@ func doRequest(t string, params Params) (body io.ReadCloser, header http.Header,
 			// url.Error names the URL, so this only adds that it timed out
 			err = fmt.Errorf("timed out: %w", uerr)
 		}
-		return nil, nil, 0, true, err
+		return nil, nil, "", 0, true, err
 	}
 
 	// harvest any session cookies the server sets (e.g. a PHPSESSID tied to
 	// a CSRF token read off the page), so subsequent requests to the same
-	// site stay authenticated without a manual cookie jar
-	for _, c := range resp.Cookies() {
-		domain := strings.TrimPrefix(c.Domain, ".")
-		if domain == "" {
-			domain = req.URL.Hostname()
-		}
-		SetCookie(domain, c.Name, c.Value)
-	}
+	// site stay authenticated without a manual cookie jar. After a redirect
+	// the response is the last hop's, so its cookies belong to that host
+	collectCookies(resp, resp.Request.URL.Hostname())
 
-	if resp.StatusCode != 200 {
+	// a 206 is the answer to a Range the caller asked for (a page that is a
+	// byte range of a pack file), never accepted otherwise
+	partial := resp.StatusCode == http.StatusPartialContent && req.Header.Get("Range") != ""
+	if resp.StatusCode != 200 && !partial {
 		// drain a bounded amount before closing so the connection can go
 		// back to the pool instead of being torn down on every failure. A
 		// 403 or 451 is read further, for a page naming a region block.
@@ -323,8 +406,8 @@ func doRequest(t string, params Params) (body io.ReadCloser, header http.Header,
 		resp.Body.Close()
 
 		ra := ParseRetryAfter(resp.Header.Get("Retry-After"))
-		return nil, nil, ra, isRetryableStatus(resp.StatusCode), &StatusError{Code: resp.StatusCode, RetryAfter: ra, Region: statusRegion(resp.StatusCode, start)}
+		return nil, nil, "", ra, isRetryableStatus(resp.StatusCode), &StatusError{Code: resp.StatusCode, RetryAfter: ra, Region: statusRegion(resp.StatusCode, start)}
 	}
 
-	return resp.Body, resp.Header, 0, false, nil
+	return resp.Body, resp.Header, resp.Request.URL.String(), 0, false, nil
 }

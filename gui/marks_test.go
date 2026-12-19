@@ -235,13 +235,7 @@ func TestDownloadCorrelatesTheFolder(t *testing.T) {
 		t.Errorf("chapter 2 not saved: %v", err)
 	}
 	wantMarks(t, c, "done", "done")
-	found := false
-	for _, l := range c.Log() {
-		if l.Msg != nil && l.Msg.Key == "log.removedNumber" {
-			found = true
-		}
-	}
-	if !found {
+	if !logHasKey(c, "log.removedNumber") {
 		t.Error("no log line for the removed duplicate")
 	}
 }

@@ -27,6 +27,8 @@ type WordPressCategory struct {
 	title    string
 	chapters Filterables
 	listed   bool
+	// post is set when the URL is a post, not the category, see categoryFromPage.
+	post bool
 }
 
 // NewWordPressCategory returns a new WordPressCategory grabber.
@@ -128,7 +130,21 @@ func (w *WordPressCategory) categoryFromPage(doc *goquery.Document) (int, error)
 		return 0, nil
 	}
 
+	w.post = true
 	return post.Categories[0], nil
+}
+
+// LinkedID returns the listed post a post link names, "" for a category archive
+// or a post the listing doesn't number (news, series info).
+func (w *WordPressCategory) LinkedID() string {
+	if !w.post {
+		return ""
+	}
+	link := w.pasted()
+	return listedID(w.chapters, func(c Filterable) bool {
+		r, ok := c.(interface{ GetID() string })
+		return ok && sameRelease(link, r.GetID(), nil)
+	})
 }
 
 // apiURL returns the WordPress REST URL for path (i.e. "posts?categories=3") on
@@ -299,6 +315,7 @@ func wpChapters(posts []wpPost, lang string) Filterables {
 				Number:   num,
 				Language: lang,
 				Label:    Label{Style: LabelNumbered, Part: part},
+				ID:       chapterURLID(p.Link),
 			},
 			URL: p.Link,
 		})
@@ -350,6 +367,7 @@ func (w *WordPressCategory) FetchChapter(f Filterable) (*Chapter, error) {
 	}
 
 	return &Chapter{
+		ID:         wchap.ID,
 		Title:      f.GetTitle(),
 		Label:      labelOf(f),
 		Number:     f.GetNumber(),
@@ -370,14 +388,15 @@ func wpPageImages(doc *goquery.Document) []Page {
 	seen := map[string]bool{}
 	// Elementor themes wrap the post body in a widget instead of .entry-content
 	doc.Find(".entry-content img, .elementor-widget-theme-post-content img").Each(func(_ int, s *goquery.Selection) {
-		if wpHiddenImage(s) {
+		if wpHiddenImage(s) || wpLoadingImage(s) {
 			return
 		}
 		src := strings.TrimSpace(s.AttrOr("src", ""))
-		if strings.HasPrefix(src, "data:") {
+		if isLazyPlaceholder(src) {
 			src = wpLazyURL(s)
 		}
-		if src == "" || strings.HasPrefix(src, "data:") || seen[src] {
+		// a placeholder (an SVG, a blank GIF) is never a page; an SVG would pack as .jpg
+		if src == "" || isLazyPlaceholder(src) || seen[src] {
 			return
 		}
 		seen[src] = true
@@ -388,6 +407,12 @@ func wpPageImages(doc *goquery.Document) []Page {
 	})
 
 	return pages
+}
+
+// wpLoadingImage reports whether an image is the reader's loading placeholder:
+// the spinner in #readerarea-loading, which the sniffer can't name as a page.
+func wpLoadingImage(s *goquery.Selection) bool {
+	return s.Closest("#readerarea-loading").Length() > 0
 }
 
 // wpHiddenImage reports whether an image is sized to nothing (a cover or a

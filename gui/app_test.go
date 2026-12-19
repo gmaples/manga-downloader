@@ -103,7 +103,7 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 
 func TestStateReflectsTheController(t *testing.T) {
 	a, _, _ := newTestApp(t, 5)
-	if st := a.State(); st.Loaded || st.Running || len(st.Groups) != 0 || st.Version != "v1.2.3" {
+	if st := a.State(); st.Loaded || st.Running || st.Summary != nil || st.Version != "v1.2.3" {
 		t.Fatalf("fresh state %+v", st)
 	}
 
@@ -138,37 +138,34 @@ func TestLoadErrorReachesTheState(t *testing.T) {
 	if got := a.State().LoadError; got != "site not recognised" {
 		t.Errorf("LoadError = %q", got)
 	}
-}
-
-// what the generic reader tried on an unknown site is the load's error, not
-// a warning in the activity
-func TestLoadErrorSaysWhatWasTried(t *testing.T) {
-	a, _, _ := newTestApp(t, 1)
-	a.ctrl.identify = func(string, *grabber.Settings) (grabber.Site, []error) {
-		return nil, []error{&grabber.NotRecognisedError{Host: "example.com", Handlers: 3, Tried: []string{"the plain-page reader found no chapter list in the page"}}}
-	}
-	if err := a.Load("https://example.com/unknown"); err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, "the load", func() bool { return !a.State().Loading })
-	want := "site not recognised: example.com has no built-in support (3 site handlers declined it); the plain-page reader found no chapter list in the page"
-	if got := a.State().LoadError; got != want {
-		t.Errorf("LoadError = %q, want %q", got, want)
+	if a.State().Loaded {
+		t.Error("an unknown site loaded")
 	}
 }
 
-func TestLoadMessageNamesTheFailingStep(t *testing.T) {
+func TestLoadMessage(t *testing.T) {
 	cases := []struct {
 		err  error
-		want string
+		text string // "" doesn't check the text
+		key  string // "" wants no message
 	}{
-		{&core.TitleError{Err: errors.New("boom")}, "Couldn't fetch the series title: boom"},
-		{&core.NoChaptersError{}, (&core.NoChaptersError{}).Error()},
-		{errors.New("plain"), "plain"},
+		{&core.TitleError{Err: errors.New("boom")}, "Couldn't fetch the series title: boom", "errors.loadTitle"},
+		{&core.ChaptersError{Errs: []error{errors.New("boom")}}, "", "errors.loadChapters"},
+		{uiErr("errors.siteUnknown", nil, nil), "", "errors.siteUnknown"},
+		{&core.NoChaptersError{}, (&core.NoChaptersError{}).Error(), ""},
+		{errors.New("plain"), "plain", ""},
 	}
 	for _, c := range cases {
-		if got, _ := loadMessage(c.err); got != c.want {
-			t.Errorf("loadMessage(%T) = %q, want %q", c.err, got, c.want)
+		text, m := loadMessage(c.err)
+		if c.text != "" && text != c.text {
+			t.Errorf("loadMessage(%T) text = %q, want %q", c.err, text, c.text)
+		}
+		if c.key == "" {
+			if m != nil {
+				t.Errorf("loadMessage(%T) message = %+v, want none", c.err, m)
+			}
+		} else if m == nil || m.Key != c.key {
+			t.Errorf("loadMessage(%T) message = %+v, want key %q", c.err, m, c.key)
 		}
 	}
 }
@@ -215,44 +212,6 @@ func TestSummaryCountsExisting(t *testing.T) {
 	}
 }
 
-// skipExisting is saved with the options like the other switches
-func TestSetOptionsSavesSkipExisting(t *testing.T) {
-	a, _, prefs := newTestApp(t, 1)
-	o := a.Options()
-	o.SkipExisting = true
-	if err := a.SetOptions(o); err != nil {
-		t.Fatal(err)
-	}
-
-	saved := defaultSettings()
-	if err := loadOptions(prefs, saved); err != nil {
-		t.Fatal(err)
-	}
-	if !saved.SkipExisting {
-		t.Errorf("saved skipExisting is off, want on")
-	}
-}
-
-// the load errors the window translates carry their key; the rest don't
-func TestLoadMessageCarriesItsKey(t *testing.T) {
-	cases := []struct {
-		err error
-		key string
-	}{
-		{&core.TitleError{Err: errors.New("boom")}, "errors.loadTitle"},
-		{&core.ChaptersError{Errs: []error{errors.New("boom")}}, "errors.loadChapters"},
-		{uiErr("errors.siteUnknown", nil, nil), "errors.siteUnknown"},
-	}
-	for _, c := range cases {
-		if _, m := loadMessage(c.err); m == nil || m.Key != c.key {
-			t.Errorf("loadMessage(%T) message = %+v, want key %q", c.err, m, c.key)
-		}
-	}
-	if _, m := loadMessage(errors.New("plain")); m != nil {
-		t.Errorf("a plain error got message %+v", m)
-	}
-}
-
 func TestChaptersAndSelectionAreIndexed(t *testing.T) {
 	a, _, _ := newTestApp(t, 4)
 	if err := a.Load("https://example.com/manga/test"); err != nil {
@@ -290,7 +249,7 @@ func TestSelectionIsEmptyNotNull(t *testing.T) {
 func TestSelectionIsPushedOnlyWhenItChanges(t *testing.T) {
 	a, sink := loadedApp(t, 3)
 	a.launch()
-	defer a.shutdown(context.Background())
+	defer a.shutdown()
 
 	a.ctrl.SetAll(true)
 	// wait for the push that carries the change, not an earlier one from the load
@@ -313,7 +272,7 @@ func TestStatePushesAreThrottled(t *testing.T) {
 	a, sink := loadedApp(t, 3)
 	a.interval = 40 * time.Millisecond
 	a.launch()
-	defer a.shutdown(context.Background())
+	defer a.shutdown()
 
 	// a burst of changes lands within one interval
 	for i := 0; i < 500; i++ {
@@ -336,7 +295,7 @@ func TestStatePushesAreThrottled(t *testing.T) {
 func TestShutdownStopsPushes(t *testing.T) {
 	a, sink, _ := newTestApp(t, 1)
 	a.launch()
-	a.shutdown(context.Background())
+	a.shutdown()
 	// a push that was already underway may still land; let it finish first
 	time.Sleep(20 * time.Millisecond)
 	before := len(sink.named("state"))
@@ -417,64 +376,54 @@ func TestPrefSettersWorkWhileBusy(t *testing.T) {
 	if err := a.SetCheckUpdates(false); err != nil {
 		t.Errorf("SetCheckUpdates while loading = %v", err)
 	}
+	if err := a.SetSimpleStart(false); err != nil {
+		t.Errorf("SetSimpleStart while loading = %v", err)
+	}
 
 	if after := a.ctrl.Settings(); !reflect.DeepEqual(before, after) {
 		t.Errorf("the pref setters changed the settings:\n%+v\n%+v", before, after)
 	}
-	if st := a.State(); st.Prefs != (PrefsDTO{UILanguage: "es", SimpleStart: true}) {
+	if st := a.State(); st.Prefs != (PrefsDTO{UILanguage: "es"}) {
 		t.Errorf("State().Prefs = %+v", st.Prefs)
 	}
-	if got := loadPrefs(prefs); got != (PrefsDTO{UILanguage: "es", SimpleStart: true}) {
+	if got := loadPrefs(prefs); got != (PrefsDTO{UILanguage: "es"}) {
 		t.Errorf("saved prefs %+v", got)
 	}
 }
 
-func TestSetSimpleStartIsSavedAndKeepsTheOptions(t *testing.T) {
+func TestSetStartOnLibraryTurnsSimpleStartOffAndKeepsItOff(t *testing.T) {
 	a, _, prefs := newTestApp(t, 1)
-	if err := a.ctrl.BeginLoad("https://example.com/manga/test"); err != nil {
+	if err := a.SetStartOnLibrary(true); err != nil {
 		t.Fatal(err)
 	}
-	o := a.Options()
-	if err := a.SetSimpleStart(false); err != nil {
-		t.Errorf("SetSimpleStart while loading = %v", err)
-	}
-	if st := a.State(); st.Prefs != (PrefsDTO{CheckUpdates: true}) {
-		t.Errorf("State().Prefs = %+v", st.Prefs)
-	}
-	if got := loadPrefs(prefs); got.SimpleStart {
-		t.Errorf("saved prefs %+v", got)
-	}
-	if got := a.Options(); got != o {
-		t.Errorf("options %+v after SetSimpleStart, want %+v", got, o)
-	}
-}
-
-func TestSetPaneSizesIsSavedAndKeepsTheOptions(t *testing.T) {
-	a, _, prefs := newTestApp(t, 1)
-	if err := a.ctrl.BeginLoad("https://example.com/manga/test"); err != nil {
-		t.Fatal(err)
-	}
-	o := a.Options()
-	if err := a.SetPaneSizes(420, 300); err != nil {
-		t.Errorf("SetPaneSizes while loading = %v", err)
-	}
-	want := PrefsDTO{CheckUpdates: true, SimpleStart: true, SideWidth: 420, LogHeight: 300}
+	want := PrefsDTO{CheckUpdates: true, StartOnLibrary: true}
 	if st := a.State(); st.Prefs != want {
 		t.Errorf("State().Prefs = %+v, want %+v", st.Prefs, want)
 	}
 	if got := loadPrefs(prefs); got != want {
 		t.Errorf("saved prefs %+v, want %+v", got, want)
 	}
-	if got := a.Options(); got != o {
-		t.Errorf("options %+v after SetPaneSizes, want %+v", got, o)
-	}
 
-	// out of range is the default
-	if err := a.SetPaneSizes(-5, maxPaneSize+1); err != nil {
+	// the simple view's switch is off while the Library is the start view
+	if err := a.SetSimpleStart(true); err != nil {
 		t.Fatal(err)
 	}
-	if got := loadPrefs(prefs); got.SideWidth != 0 || got.LogHeight != 0 {
-		t.Errorf("out-of-range sizes saved as %d, %d, want 0, 0", got.SideWidth, got.LogHeight)
+	if st := a.State(); st.Prefs.SimpleStart {
+		t.Error("SetSimpleStart(true) turned the simple view on while the Library is the start view")
+	}
+
+	// turning it off leaves the simple view off, and its switch can turn it on again
+	if err := a.SetStartOnLibrary(false); err != nil {
+		t.Fatal(err)
+	}
+	if st := a.State(); st.Prefs.StartOnLibrary || st.Prefs.SimpleStart {
+		t.Errorf("after turning the Library start off: prefs %+v", st.Prefs)
+	}
+	if err := a.SetSimpleStart(true); err != nil {
+		t.Fatal(err)
+	}
+	if st := a.State(); !st.Prefs.SimpleStart {
+		t.Error("SetSimpleStart(true) did not turn the simple view on once the Library start is off")
 	}
 }
 
@@ -615,20 +564,6 @@ func TestChooseFolderStartsAtAFolderThatExists(t *testing.T) {
 	}
 }
 
-func TestStartRefusalsComeBackAsErrors(t *testing.T) {
-	a, _, _ := newTestApp(t, 2)
-	if err := a.Start(); err == nil {
-		t.Error("Start without a series succeeded")
-	}
-	if err := a.Load("https://example.com/manga/test"); err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, "the load", func() bool { return !a.State().Loading })
-	if err := a.Start(); err == nil {
-		t.Error("Start with nothing selected succeeded")
-	}
-}
-
 func TestSummaryAndJobDTOs(t *testing.T) {
 	if summaryDTO(nil) != nil {
 		t.Error("summaryDTO(nil) should be nil so the frontend sees null")
@@ -681,16 +616,27 @@ func TestStateCarriesTheLoadedFilters(t *testing.T) {
 	}
 }
 
-func TestSetSelectedManyThroughTheApp(t *testing.T) {
-	a, _ := loadedApp(t, 4)
-	if err := a.SetSelectedMany([]int{1, 3}, true); err != nil {
+// what the generic reader tried on an unknown site is the load's error, not
+// a warning in the activity
+func TestLoadErrorSaysWhatWasTried(t *testing.T) {
+	a, _, _ := newTestApp(t, 1)
+	a.ctrl.identify = func(string, *grabber.Settings) (grabber.Site, []error) {
+		return nil, []error{&grabber.NotRecognisedError{Host: "example.com", Handlers: 3, Tried: []string{"the plain-page reader found no chapter list in the page"}}}
+	}
+	if err := a.Load("https://example.com/unknown"); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.Selection(); len(got) != 2 || got[0] != 1 || got[1] != 3 {
-		t.Errorf("Selection = %v", got)
+	waitUntil(t, "the load", func() bool { return !a.State().Loading })
+	want := "site not recognised: example.com has no built-in support (3 site handlers declined it); the plain-page reader found no chapter list in the page"
+	if got := a.State().LoadError; got != want {
+		t.Errorf("LoadError = %q, want %q", got, want)
 	}
-	if err := a.SetSelectedMany([]int{7}, true); err == nil {
-		t.Error("App accepted an index out of range")
+}
+
+func TestMarksAreEmptyNotNull(t *testing.T) {
+	a, _, _ := newTestApp(t, 1)
+	if got := a.Marks(); got == nil {
+		t.Error("Marks returned nil, which the frontend reads as no array")
 	}
 }
 
@@ -700,7 +646,7 @@ func TestMarksArePushedOnlyWhenTheyChange(t *testing.T) {
 		t.Fatalf("Marks = %q, want two unmarked chapters", got)
 	}
 	a.launch()
-	defer a.shutdown(context.Background())
+	defer a.shutdown()
 
 	a.ctrl.SetAll(true)
 	if err := a.ctrl.Start(); err != nil {
@@ -720,9 +666,31 @@ func TestMarksArePushedOnlyWhenTheyChange(t *testing.T) {
 	}
 }
 
-func TestMarksAreEmptyNotNull(t *testing.T) {
-	a, _, _ := newTestApp(t, 1)
-	if got := a.Marks(); got == nil {
-		t.Error("Marks returned nil, which the frontend reads as no array")
+func TestSetPaneSizesIsSavedAndKeepsTheOptions(t *testing.T) {
+	a, _, prefs := newTestApp(t, 1)
+	if err := a.ctrl.BeginLoad("https://example.com/manga/test"); err != nil {
+		t.Fatal(err)
+	}
+	o := a.Options()
+	if err := a.SetPaneSizes(420, 300); err != nil {
+		t.Errorf("SetPaneSizes while loading = %v", err)
+	}
+	want := PrefsDTO{CheckUpdates: true, SimpleStart: true, SideWidth: 420, LogHeight: 300}
+	if st := a.State(); st.Prefs != want {
+		t.Errorf("State().Prefs = %+v, want %+v", st.Prefs, want)
+	}
+	if got := loadPrefs(prefs); got != want {
+		t.Errorf("saved prefs %+v, want %+v", got, want)
+	}
+	if got := a.Options(); got != o {
+		t.Errorf("options %+v after SetPaneSizes, want %+v", got, o)
+	}
+
+	// out of range is the default
+	if err := a.SetPaneSizes(-5, maxPaneSize+1); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadPrefs(prefs); got.SideWidth != 0 || got.LogHeight != 0 {
+		t.Errorf("out-of-range sizes saved as %d, %d, want 0, 0", got.SideWidth, got.LogHeight)
 	}
 }

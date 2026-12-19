@@ -42,6 +42,8 @@
     "emptyVolume": "no se pudo descargar ninguno de sus capítulos",
     "exists": "{{name}} ya existe",
     "noPages": "no se ha encontrado ninguna página",
+    "placeholderAll": "las {{pages}} páginas son la misma imagen, seguramente la imagen de sustitución del servidor",
+    "placeholderMost": "{{same}} de {{pages}} páginas son la misma imagen, seguramente la imagen de sustitución del servidor",
     "todo": "aún no descargado"
   }
 }

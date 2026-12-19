@@ -61,8 +61,7 @@ func main() {
 		log.Fatal(err)
 	}
 	srv := &http.Server{Handler: bridge, ReadHeaderTimeout: 10 * time.Second}
-	go sweepUpdateDirs(os.TempDir())
-	app.launch()
+	app.start()
 	// the Android app reads the port from this line
 	fmt.Printf("READY %d\n", ln.Addr().(*net.TCPAddr).Port)
 
@@ -70,7 +69,7 @@ func main() {
 	signal.Notify(stop, syscall.SIGTERM, os.Interrupt)
 	go func() {
 		<-stop
-		app.shutdown(context.Background())
+		app.shutdown()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)

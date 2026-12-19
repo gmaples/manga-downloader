@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"image"
 	"image/color"
 	"image/png"
@@ -34,6 +35,8 @@ type fakeChapter struct {
 	// id and title, when id is set, list the chapter with the site's own id
 	// and that title, as a site with chapter ids does
 	id, title string
+	// group is the scanlation group the site lists the chapter under, "" for none
+	group string
 }
 
 // listing is a chapter as listed by the fake site
@@ -42,8 +45,10 @@ type listing struct {
 	title  string
 	volume int
 	locked bool
+	group  string
 }
 
+func (l listing) GetGroup() string   { return l.group }
 func (l listing) GetLocked() bool    { return l.locked }
 func (l listing) GetNumber() float64 { return l.number }
 func (l listing) GetVolume() int     { return l.volume }
@@ -81,7 +86,7 @@ func (f *fakeSite) FetchChapters() (grabber.Filterables, []error) {
 			out = append(out, &grabber.Chapter{Number: c.number, Title: c.title, ID: c.id, Volume: c.volume, Locked: c.locked})
 			continue
 		}
-		out = append(out, listing{number: c.number, title: fmt.Sprintf("Chapter %g", c.number), volume: c.volume, locked: c.locked})
+		out = append(out, listing{number: c.number, title: fmt.Sprintf("Chapter %g", c.number), volume: c.volume, locked: c.locked, group: c.group})
 	}
 	return out, nil
 }
@@ -100,6 +105,7 @@ func (f *fakeSite) FetchChapter(l grabber.Filterable) (*grabber.Chapter, error) 
 			Number:     c.number,
 			PagesCount: int64(c.pages),
 		}
+		chapter.SetGroups(c.group)
 		for i := 0; i < c.pages; i++ {
 			url := fmt.Sprintf("%s/%g/%d", f.server.URL, c.number, i)
 			if c.fail[i] {
@@ -112,15 +118,17 @@ func (f *fakeSite) FetchChapter(l grabber.Filterable) (*grabber.Chapter, error) 
 	return nil, fmt.Errorf("no chapter %g", l.GetNumber())
 }
 
-func pngBytes(t *testing.T) []byte {
-	t.Helper()
+func pngBytes(path string) []byte {
+	h := fnv.New64a()
+	h.Write([]byte(path))
+	hash := h.Sum64()
 	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	for x := 0; x < 8; x++ {
-		img.Set(x, 0, color.RGBA{R: 200, A: 255})
+		img.Set(x, 0, color.RGBA{R: uint8(hash), G: uint8(hash >> 8), A: 255})
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	return buf.Bytes()
 }
@@ -129,7 +137,6 @@ func pngBytes(t *testing.T) []byte {
 // 1..n (with the given overrides), writing into a temp directory
 func newTestController(t *testing.T, bundle bool, gate chan struct{}, chapters ...fakeChapter) (*Controller, *fakeSite, string) {
 	t.Helper()
-	img := pngBytes(t)
 	var site *fakeSite
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if site.pageGate != nil && strings.HasPrefix(r.URL.Path, fmt.Sprintf("/%g/", site.pageGated)) {
@@ -140,7 +147,7 @@ func newTestController(t *testing.T, bundle bool, gate chan struct{}, chapters .
 			return
 		}
 		w.Header().Set("Content-Type", "image/png")
-		_, _ = w.Write(img)
+		_, _ = w.Write(pngBytes(r.URL.Path))
 	}))
 	t.Cleanup(server.Close)
 
@@ -163,6 +170,19 @@ func newTestController(t *testing.T, bundle bool, gate chan struct{}, chapters .
 	}
 
 	c := NewController(settings, nil)
+	// the library is kept apart from the user's config folder
+	c.lib.path = filepath.Join(t.TempDir(), "series.yaml")
+	// the browser hold the fork keeps for a loaded series is the process's, so
+	// it goes with the test: the probe tests count the holds
+	t.Cleanup(func() {
+		c.mu.Lock()
+		release := c.loadRelease
+		c.loadRelease = nil
+		c.mu.Unlock()
+		if release != nil {
+			release()
+		}
+	})
 	// like core.Identify, the site reads the settings it's given
 	c.identify = func(_ string, s *grabber.Settings) (grabber.Site, []error) {
 		site.Settings = s
@@ -1087,71 +1107,6 @@ func TestClearLogKeepsLaterLines(t *testing.T) {
 	}
 }
 
-// a line the window translates carries its message; Text is the English it
-// would have had before
-func TestLogLinesCarryTheirMessage(t *testing.T) {
-	ch := &grabber.Chapter{Title: "Chapter 5", Number: 5, Language: "en", PagesCount: 1}
-	boom := errors.New("boom")
-	cases := []struct {
-		name string
-		log  func(c *Controller)
-		key  string
-		text func(c *Controller) string
-	}{
-		{"cancel", func(c *Controller) {
-			c.groups[0].running = true
-			c.groups[0].cancel = func() {}
-			c.Cancel()
-		}, "log.cancelling", func(*Controller) string {
-			return "Cancelling: chapters already downloading will finish, no new ones start"
-		}},
-		{"error downloading", func(c *Controller) { events{c, c.groups[0]}.DownloadFailed(ch, boom) }, "log.errorDownload", func(c *Controller) string {
-			return "error downloading " + c.groups[0].releaseLabel(ch) + ": boom"
-		}},
-		{"skipping", func(c *Controller) { events{c, c.groups[0]}.Skipped(ch) }, "log.skipping", func(c *Controller) string {
-			return "skipping " + c.groups[0].releaseLabel(ch) + ": every page is excluded by --skip-pages"
-		}},
-		{"fallback", func(c *Controller) { c.addMsg(LogInfo, fallbackMessage("group", "Beta", "Alpha")) }, "log.groupFallbackValue", func(*Controller) string {
-			return `scanlation group "Beta" isn't in this series, loading "Alpha" instead`
-		}},
-	}
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			c := NewController(&grabber.Settings{}, nil)
-			// the group whose events the cases log
-			attach(c)
-			tt.log(c)
-			log := c.Log()
-			last := log[len(log)-1]
-			if last.Msg == nil || last.Msg.Key != tt.key {
-				t.Fatalf("message = %+v, want key %q", last.Msg, tt.key)
-			}
-			if want := tt.text(c); last.Text != want || last.Msg.Text != want {
-				t.Errorf("Text = %q, Msg.Text = %q, want %q", last.Text, last.Msg.Text, want)
-			}
-		})
-	}
-}
-
-// the download's start and the load's count are plural in English, one or several
-func TestDownloadingLogIsPlural(t *testing.T) {
-	cases := []struct {
-		key  string
-		n    int
-		want string
-	}{
-		{"log.downloading", 1, "Downloading 1 chapter of X"},
-		{"log.downloading", 3, "Downloading 3 chapters of X"},
-		{"log.loaded", 1, "Loaded X: 1 chapter"},
-		{"log.loaded", 0, "Loaded X: 0 chapters"},
-	}
-	for _, c := range cases {
-		if got := msg(c.key, map[string]any{"count": c.n, "title": "X"}).Text; got != c.want {
-			t.Errorf("%s with %d: Text = %q, want %q", c.key, c.n, got, c.want)
-		}
-	}
-}
-
 // the row texts the GUI writes come with their messages, the upstream reasons
 // stay plain
 func TestJobRowsCarryTheirMessages(t *testing.T) {
@@ -1298,5 +1253,83 @@ func TestOutputDirFailureEndsRunBeforeFetching(t *testing.T) {
 	log := c.Log()
 	if len(log) == 0 || !strings.Contains(log[len(log)-1].Text, "couldn't create the output folder") {
 		t.Errorf("log %v, want the output folder failure last", log)
+	}
+}
+
+// the chapter count is plural in English, except for exactly one
+func TestChaptersTextIsPlural(t *testing.T) {
+	cases := []struct {
+		n    int
+		want string
+	}{
+		{1, "1 chapter"},
+		{3, "3 chapters"},
+		{0, "0 chapters"},
+	}
+	for _, tt := range cases {
+		if got := chaptersText(tt.n); got != tt.want {
+			t.Errorf("chaptersText(%d) = %q, want %q", tt.n, got, tt.want)
+		}
+	}
+}
+
+// log lines are English, whatever the window shows
+func TestLogLinesAreEnglish(t *testing.T) {
+	ch := &grabber.Chapter{Title: "Chapter 5", Number: 5, Language: "en", PagesCount: 1}
+	cases := []struct {
+		name string
+		log  func(c *Controller)
+		text func(c *Controller) string
+	}{
+		{"cancel", func(c *Controller) {
+			g, _ := attach(c)
+			g.running, g.cancel = true, func() {}
+			c.Cancel()
+		}, func(*Controller) string {
+			return "Cancelling: chapters already downloading will finish, no new ones start"
+		}},
+		{"skipping", func(c *Controller) { _, e := attach(c); e.Skipped(ch) }, func(c *Controller) string {
+			return "skipping Chapter 5: every page is excluded by --skip-pages"
+		}},
+		{"fallback", func(c *Controller) { c.addLog(LogInfo, fallbackLine("group", "Beta", "Alpha")) }, func(*Controller) string {
+			return `scanlation group "Beta" isn't in this series, loading "Alpha" instead`
+		}},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			c := NewController(&grabber.Settings{}, nil)
+			tt.log(c)
+			log := c.Log()
+			if last, want := log[len(log)-1].Text, tt.text(c); last != want {
+				t.Errorf("Text = %q, want %q", last, want)
+			}
+		})
+	}
+}
+
+// TestRunNamesGroupsOfItsLoadedList checks that a run takes the duplicate flags
+// of the list it was started from, so its job row names the group
+func TestRunNamesGroupsOfItsLoadedList(t *testing.T) {
+	c, _, _ := newTestController(t, false, nil,
+		fakeChapter{number: 1, pages: 1, group: "Alpha"},
+		fakeChapter{number: 1, pages: 1, group: "Beta"},
+	)
+	if err := c.Load("https://example.com/manga/test"); err != nil {
+		t.Fatal(err)
+	}
+	if !c.HasGroupDuplicates() {
+		t.Fatal("the loaded list doesn't hold group copies")
+	}
+	if err := c.SetSelected(0, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFinished(t, c)
+
+	jobs := c.Jobs()
+	if len(jobs) != 1 || jobs[0].Tags != " [Alpha]" {
+		t.Fatalf("jobs = %+v, want one row tagged \" [Alpha]\"", jobs)
 	}
 }

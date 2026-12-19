@@ -9,5 +9,14 @@
   "resizeSide": "Cambiar el tamaño del panel lateral",
   "download": "Descarga",
   "running": "en curso",
-  "finished": "terminado"
+  "finished": "terminado",
+  "view": {
+    "label": "Vista",
+    "series": "Series",
+    "library": "Biblioteca",
+    "updating": "Actualizando la biblioteca"
+  },
+  "startLibrary": "Biblioteca",
+  "startLibraryCount_one": "Biblioteca · {{count}} serie",
+  "startLibraryCount_other": "Biblioteca · {{count}} series"
 }

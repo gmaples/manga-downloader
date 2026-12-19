@@ -96,12 +96,19 @@ describe('AVIF under Convert to JPEG', () => {
     return match ? match[0] : '';
   }
 
+  function svgInput(markup: string): string {
+    const match = markup.match(/<input[^>]*type="checkbox"[^>]*\/>\s*<span>SVG<\/span>/);
+    return match ? match[0] : '';
+  }
+
   it('is checked and locked, with the EPUB hint, when the format is EPUB', async () => {
     const base = await createMockApi({ scenario: 'loaded', freeze: true }).state();
     const state: State = { ...base, options: { ...base.options, format: 'epub', convertImages: 'none' } };
     const markup = options(state);
     expect(avifInput(markup)).toMatch(/checked=""/);
     expect(avifInput(markup)).toMatch(/disabled=""/);
+    expect(svgInput(markup)).toMatch(/checked=""/);
+    expect(svgInput(markup)).toMatch(/disabled=""/);
     expect(markup).toContain(avifEpubHint(en).replace("'", '&#x27;'));
   });
 
@@ -113,6 +120,8 @@ describe('AVIF under Convert to JPEG', () => {
     expect(avifInput(markup)).toMatch(/disabled=""/);
     expect(webpInput(markup)).toMatch(/checked=""/);
     expect(webpInput(markup)).toMatch(/disabled=""/);
+    expect(svgInput(markup)).toMatch(/checked=""/);
+    expect(svgInput(markup)).toMatch(/disabled=""/);
     expect(markup).toContain(convertPdfHint(en).replace("'", '&#x27;'));
   });
 
@@ -122,7 +131,17 @@ describe('AVIF under Convert to JPEG', () => {
     const markup = options(state);
     expect(avifInput(markup)).not.toMatch(/checked=""/);
     expect(avifInput(markup)).not.toMatch(/disabled=""/);
+    expect(svgInput(markup)).not.toMatch(/checked=""/);
+    expect(svgInput(markup)).not.toMatch(/disabled=""/);
     expect(markup).not.toContain(avifEpubHint(en).replace("'", '&#x27;'));
+  });
+
+  it('shows SVG checked for CBZ when the saved value includes it', async () => {
+    const base = await createMockApi({ scenario: 'loaded', freeze: true }).state();
+    const state: State = { ...base, options: { ...base.options, format: 'cbz', convertImages: 'avif,svg' } };
+    const markup = options(state);
+    expect(svgInput(markup)).toMatch(/checked=""/);
+    expect(svgInput(markup)).not.toMatch(/disabled=""/);
   });
 });
 
@@ -148,48 +167,6 @@ describe('Skip existing files', () => {
     expect(skipExistingInput(options(on))).toMatch(/checked=""/);
     expect(skipExistingInput(options({ ...on, loading: true }))).toMatch(/disabled=""/);
     expect(skipExistingInput(options({ ...on, running: true }))).not.toMatch(/disabled=""/);
-  });
-});
-
-describe('Series folders and Guess language', () => {
-  // a switch's input, as rendered after its label
-  function input(markup: string, label: string): string {
-    const at = markup.indexOf(`>${label}<`);
-    return at < 0 ? '' : (markup.slice(at).match(/<input[^>]*>/) ?? [''])[0];
-  }
-
-  it('sit in the save group under the folder, before Skip existing files, both off by default', async () => {
-    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
-    const markup = options(base);
-    const folder = markup.indexOf('id="folder-label"');
-    const series = markup.indexOf('>Series folders<');
-    const guess = markup.indexOf('>Guess language<');
-    expect(folder).toBeGreaterThan(markup.indexOf('id="opt-save"'));
-    expect(series).toBeGreaterThan(folder);
-    expect(guess).toBeGreaterThan(series);
-    expect(guess).toBeLessThan(markup.indexOf('>Skip existing files<'));
-    expect(input(markup, 'Series folders')).not.toMatch(/checked=""/);
-    expect(input(markup, 'Guess language')).not.toMatch(/checked=""/);
-  });
-
-  it('greys out Guess language while Series folders is off, keeping its value', async () => {
-    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
-    const off: State = { ...base, options: { ...base.options, seriesFolders: false, guessLanguage: true } };
-    expect(input(options(off), 'Guess language')).toMatch(/disabled=""/);
-    expect(input(options(off), 'Guess language')).toMatch(/checked=""/);
-    const on: State = { ...off, options: { ...off.options, seriesFolders: true } };
-    expect(input(options(on), 'Series folders')).toMatch(/checked=""/);
-    expect(input(options(on), 'Guess language')).not.toMatch(/disabled=""/);
-  });
-
-  it('are locked while a series loads, not while a group runs', async () => {
-    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
-    const loading: State = { ...base, loading: true, options: { ...base.options, seriesFolders: true } };
-    expect(input(options(loading), 'Series folders')).toMatch(/disabled=""/);
-    expect(input(options(loading), 'Guess language')).toMatch(/disabled=""/);
-    const running: State = { ...base, running: true, options: { ...base.options, seriesFolders: true } };
-    expect(input(options(running), 'Series folders')).not.toMatch(/disabled=""/);
-    expect(input(options(running), 'Guess language')).not.toMatch(/disabled=""/);
   });
 });
 
@@ -270,6 +247,46 @@ describe('templateWarning (mock)', () => {
       expect(templateWarning(ok), ok).toBe('');
     }
     expect(templateWarning('{{.Series}}')).not.toBe('');
+  });
+});
+
+describe('Series folders', () => {
+  // the switch's input, as rendered after its label
+  function seriesFolderInput(markup: string): string {
+    const at = markup.indexOf('>Series folders<');
+    return at < 0 ? '' : (markup.slice(at).match(/<input[^>]*>/) ?? [''])[0];
+  }
+
+  it('sits in the save group above skip existing, on by default, with its hint', async () => {
+    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
+    const markup = options(base);
+    expect(markup).toContain(en('options.seriesFolder.hint').replace("'", '&#x27;'));
+    expect(markup.indexOf('>Series folders<')).toBeGreaterThan(markup.indexOf('id="opt-save"'));
+    expect(markup.indexOf('>Series folders<')).toBeLessThan(markup.indexOf('>Skip existing files<'));
+    expect(seriesFolderInput(markup)).toMatch(/checked=""/);
+  });
+
+  it('is checked when the option is on, and locked while a series loads, not while a group runs', async () => {
+    const base = await createMockApi({ scenario: 'empty', freeze: true }).state();
+    const on: State = { ...base, options: { ...base.options, seriesFolder: true } };
+    expect(seriesFolderInput(options(on))).toMatch(/checked=""/);
+    expect(seriesFolderInput(options({ ...on, loading: true }))).toMatch(/disabled=""/);
+    expect(seriesFolderInput(options({ ...on, running: true }))).not.toMatch(/disabled=""/);
+  });
+});
+
+describe('the filename hint and the locked note', () => {
+  it('shows the template tokens in the filename hint', async () => {
+    const base = await createMockApi({ scenario: 'loaded', freeze: true }).state();
+    const markup = options(base);
+    expect(markup).toContain('<code>{{.Series}}</code>');
+    expect(markup).toContain('<code>{{pad .Number 4}}</code>');
+  });
+
+  it('says why the options are locked while the series loads, and has no note while a group runs', async () => {
+    const base = await createMockApi({ scenario: 'loaded', freeze: true }).state();
+    expect(options({ ...base, running: true })).not.toContain('Options are locked');
+    expect(options({ ...base, loading: true })).toContain('Options are locked while the series loads.');
   });
 });
 

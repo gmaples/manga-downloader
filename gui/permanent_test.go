@@ -107,14 +107,8 @@ func TestCorrelatedPermanentAndKept(t *testing.T) {
 	if cl == nil || cl.Removed != 1 || !cl.Permanent || cl.Kept != 1 || cl.Failed != 1 {
 		t.Fatalf("cleanup %+v", cl)
 	}
-	keys := map[string]bool{}
-	for _, l := range c.Log() {
-		if l.Msg != nil {
-			keys[l.Msg.Key] = true
-		}
-	}
-	if !keys["log.removedForGood"] || !keys["log.keptNoBin"] || keys["log.removed"] {
-		t.Errorf("log keys %v", keys)
+	if !logHasKey(c, "log.removedForGood") || !logHasKey(c, "log.keptNoBin") || logHasKey(c, "log.removed") {
+		t.Errorf("log %+v", c.Log())
 	}
 }
 
@@ -124,7 +118,7 @@ func TestDeleteSeriesWithoutRecycleBin(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	c, _, _ := newTestController(t, false, nil, chapters(2, 1)...)
-	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolders = true }); err != nil {
+	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolder = true }); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Load(testURL); err != nil {

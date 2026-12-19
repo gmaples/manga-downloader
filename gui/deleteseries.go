@@ -35,7 +35,7 @@ type DeleteInfo struct {
 // folders, its folder whole, else its chapter files in the output folder.
 // The caller holds c.mu.
 func (c *Controller) deletePlanLocked() (*core.DeletePlan, error) {
-	if c.loading {
+	if c.busyLocked() {
 		return nil, errBusy
 	}
 	if c.series == nil {
@@ -44,8 +44,8 @@ func (c *Controller) deletePlanLocked() (*core.DeletePlan, error) {
 	if c.seriesGroupLocked() != nil {
 		return nil, uiErr("errors.deleteRunning", nil, nil)
 	}
-	dir := runDir(c.settings, c.series, c.series.Chapters)
-	plan, err := c.series.DeletePlan(dir, c.settings.SeriesFolders)
+	dir := runDir(c.settings, c.series)
+	plan, err := c.series.DeletePlan(dir, c.settings.SeriesFolder)
 	switch {
 	case errors.Is(err, core.ErrNothingToDelete):
 		return nil, uiErr("errors.deleteNothing", map[string]any{"folder": dir}, err)

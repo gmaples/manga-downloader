@@ -1,4 +1,4 @@
-manga-downloader
+/manga-downloader
 manga-downloader.exe
 *.cbz
 assets/demos/*.yml
@@ -16,3 +16,6 @@ smoke-results.txt
 
 # copied from assets/demos by website/vite.config.ts (siteDemos)
 website/src/assets/demos/
+gui/*.exe
+.tmp
+CLAUDE.local.md

@@ -19,7 +19,7 @@ func TestDeleteSeries(t *testing.T) {
 	data := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", data)
 	c, _, root := newTestController(t, false, nil, chapters(2, 1)...)
-	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolders = true }); err != nil {
+	if err := c.Configure(func(s *grabber.Settings) { s.SeriesFolder = true }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.DeleteInfo(); err == nil {

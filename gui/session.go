@@ -8,6 +8,7 @@ package main
 import (
 	"embed"
 
+	"github.com/elboletaire/manga-downloader/library"
 	"github.com/elboletaire/manga-downloader/notice"
 )
 
@@ -31,6 +32,10 @@ var assets embed.FS
 func newSession(notify func()) (*Controller, string) {
 	settings := defaultSettings()
 	ctrl := NewController(settings, notify)
+	// the library is the series.yaml the CLI reads, in the same config folder
+	if libPath, err := library.DefaultPath(); err == nil {
+		ctrl.lib.path = libPath
+	}
 
 	prefsPath, err := guiConfigPath()
 	if err != nil {

@@ -21,6 +21,9 @@ type Grabber struct {
 	Settings *Settings
 	// identifyPages caches the pages fetched while IdentifySite runs (see identifyPage)
 	identifyPages *pageCache
+	// link is the URL as pasted, which a grabber's Test or resolveSeriesURL
+	// moves URL away from (see pasted)
+	link string
 }
 
 // Settings are grabber settings
@@ -46,8 +49,8 @@ type Settings struct {
 	// PDF (two-page spreads): "rtl" (manga) or "ltr". Only EPUB and PDF outputs read it
 	ReadingDirection string
 	// ConvertImages is the comma separated list of source image formats to
-	// transcode to JPEG when packing ("avif", "avif,webp" or "none"), so pages
-	// served in formats e-readers can't display end up readable
+	// transcode to JPEG when packing ("avif", "webp", "svg", or "none"; default
+	// "avif,svg"), so pages served in formats e-readers can't display end up readable
 	ConvertImages string
 	// JPEGQuality is the quality (1-100) pages re-encoded to JPEG are written
 	// at, by ConvertImages and Compress alike
@@ -69,13 +72,10 @@ type Settings struct {
 	SkipPages string
 	// OutputDir is the output directory for the downloaded files
 	OutputDir string
-	// SeriesFolders saves into a folder named after the series inside
-	// OutputDir (see core.SeriesDir). Desktop app only: the CLI has no flag.
-	SeriesFolders bool
-	// GuessLanguage adds the run's language tag to that folder's name, as
-	// "Title [en]" (see core.FolderLanguage). Only read with SeriesFolders.
-	// Desktop app only: the CLI has no flag.
-	GuessLanguage bool
+	// SeriesFolder saves into a folder named after the series inside
+	// OutputDir (see core.Series.Dir), created when missing and reused by
+	// later runs
+	SeriesFolder bool
 	// Dedupe correlates the output folder before a download (see
 	// core.Series.Correlate): duplicate chapter files go to the trash and
 	// chapter numbers already there aren't downloaded. Implies SkipExisting.
@@ -178,97 +178,7 @@ func (g *Grabber) IdentifySite() (Site, []error) {
 	// reusing the already-fetched doc and avoiding extra requests for URLs
 	// that a later, domain-matched grabber (tcb, jestful, …) would serve.
 	plainHTML := NewPlainHTML(g)
-	sites := []Site{
-		// Sites matching by domain/URL (no fetch) go before PlainHTML: their
-		// Test() is precise and free, and it keeps PlainHTML's generic
-		// selectors from shadowing a page that happens to share markup
-		// (e.g. mangahere's #chapterlist wrapper vs the themesia theme's).
-		NewPlainHTMLBrowser(g),
-		NewBaozimh(g),
-		NewWeebCentral(g),
-		NewLeerCapitulo(g),
-		NewMangak(g),
-		NewManganelo(g),
-		NewMgeko(g),
-		NewMangapark(g),
-		NewGuya(g),
-		NewAtsumaru(g),
-		NewGlobalcomix(g),
-		NewTanstackComic(g),
-		NewBigsolo(g),
-		NewChikari(g),
-		NewRSCComic(g),
-		NewFmteam(g),
-		NewAnimeSama(g),
-		NewGenzToon(g),
-		NewMangaball(g),
-		NewMangadot(g),
-		NewMangataro(g),
-		NewKomikmanga(g),
-		NewMangitto(g),
-		NewZinmanga(g),
-		NewMangalib(g),
-		NewRemanga(g),
-		NewZenko(g),
-		NewSenkuro(g),
-		NewMangadenizi(g),
-		NewRoliascan(g),
-		NewSacachispa(g),
-		NewTeamshadowi(g),
-		NewToonz(g),
-		NewMangamoins(g),
-		NewJapscan(g),
-		NewTaiyo(g),
-		NewStonescape(g),
-		NewUtoon(g),
-		NewComix(g),
-		NewToonkotsu(g),
-		NewMkissa(g),
-		NewWebtoons(g),
-		NewNaver(g),
-		NewMangahere(g),
-		NewMangatown(g),
-		NewMangaplus(g),
-		NewChainsawManOnline(g),
-		NewGigaviewer(g),
-		NewComicWalker(g),
-		NewComici(g),
-		NewHeavenlyDelusion(g),
-		NewToivoLite(g),
-		NewMeowing(g),
-		NewInmanga(g),
-		NewMangadex(g),
-		NewMangafire(g),
-		NewFanfox(g),
-		NewFlamecomics(g),
-		NewQimanga(g),
-		NewLuascans(g),
-		NewManhwa18(g),
-		NewProjectsuki(g),
-		NewHeavenManga(g),
-		NewLelScans(g),
-		NewPornhwareader(g),
-		// Platforms recognised by their markup, ahead of PlainHTML so its loose
-		// selectors can't claim a clone. They share one fetch of the page
-		NewTanstackComicByMarkup(g),
-		NewRSCComicByMarkup(g),
-		NewLuascansByMarkup(g),
-		NewManganeloByMarkup(g),
-		NewToivoLiteByMarkup(g),
-		NewPizzaReaderByMarkup(g),
-		NewMeowingByMarkup(g),
-		NewMangaHub(g),
-		NewGroupLe(g),
-		NewFansubsCat(g),
-		plainHTML,
-		NewTcb(g),
-		NewJestful(g),
-		// Hosts outside the domain lists, detected by markup once the others
-		// declined, so only the URLs they left are fetched
-		NewGigaviewerByMarkup(g),
-		NewComiciByMarkup(g),
-		NewCoffeemanga(g),
-	}
+	sites := registeredSites(g, plainHTML)
 	var early []Site
 	for _, newSite := range earlySites {
 		early = append(early, newSite(g))
@@ -298,7 +208,7 @@ func (g *Grabber) IdentifySite() (Site, []error) {
 	// are WordPress posts too, and the fallback resolves those to their series.
 	// Their errors surface only when nothing matches.
 	var markupErrs []error
-	markupSites := []Site{NewWordPressCategory(g), NewBlogger(g)}
+	markupSites := lastResortSites(g)
 	for _, s := range markupSites {
 		ok, err := s.Test()
 		if err != nil {
@@ -334,6 +244,125 @@ func (g *Grabber) IdentifySite() (Site, []error) {
 	return nil, errs
 }
 
+// registeredSites returns the grabbers IdentifySite tries ahead of the last
+// resort, in order. The order is load-bearing: see IdentifySite.
+func registeredSites(g *Grabber, plainHTML *PlainHTML) []Site {
+	return []Site{
+		// Sites matching by domain/URL (no fetch) go before PlainHTML: their
+		// Test() is precise and free, and it keeps PlainHTML's generic
+		// selectors from shadowing a page that happens to share markup
+		// (e.g. mangahere's #chapterlist wrapper vs the themesia theme's).
+		NewPlainHTMLBrowser(g),
+		NewBaozimh(g),
+		NewZaimanhua(g),
+		NewWeebCentral(g),
+		NewLeerCapitulo(g),
+		NewMangak(g),
+		NewManganelo(g),
+		NewMgeko(g),
+		NewMangapark(g),
+		NewGuya(g),
+		NewAtsumaru(g),
+		NewDoujinDesu(g),
+		NewGlobalcomix(g),
+		NewTanstackComic(g),
+		NewBigsolo(g),
+		NewBatcave(g),
+		NewChikari(g),
+		NewRSCComic(g),
+		NewFmteam(g),
+		NewAnimeSama(g),
+		NewMangaball(g),
+		NewMangago(g),
+		NewMangadot(g),
+		NewMangataro(g),
+		NewKomikmanga(g),
+		NewMangitto(g),
+		NewZinmanga(g),
+		NewMangalib(g),
+		NewSenkuro(g),
+		NewZenko(g),
+		NewRemanga(g),
+		NewMangadenizi(g),
+		NewRoliascan(g),
+		NewSacachispa(g),
+		NewShademanga(g),
+		NewTeamshadowi(g),
+		NewToonz(g),
+		NewMangamoins(g),
+		NewLectorXD(g),
+		NewMyReadingManga(g),
+		NewJapscan(g),
+		NewTaiyo(g),
+		NewOremanga(g),
+		NewStonescape(g),
+		NewSiikomik(g),
+		NewUtoon(g),
+		NewComix(g),
+		NewMkissa(g),
+		NewWebtoons(g),
+		NewNaver(g),
+		NewMangahere(g),
+		NewMangatown(g),
+		NewMangaplus(g),
+		NewChainsawManOnline(g),
+		NewGigaviewer(g),
+		NewComicWalker(g),
+		NewComici(g),
+		NewHeavenlyDelusion(g),
+		NewToivoLite(g),
+		NewMeowing(g),
+		NewInmanga(g),
+		NewMangadex(g),
+		NewMangafire(g),
+		NewFanfox(g),
+		NewFlamecomics(g),
+		NewQimanga(g),
+		NewLuascans(g),
+		NewManhwa18(g),
+		NewProjectsuki(g),
+		NewHeavenManga(g),
+		NewLelScans(g),
+		NewPornhwareader(g),
+		// Platforms recognised by their markup, ahead of PlainHTML so its loose
+		// selectors can't claim a clone. They share one fetch of the page
+		NewTanstackComicByMarkup(g),
+		NewRSCComicByMarkup(g),
+		NewLuascansByMarkup(g),
+		NewManganeloByMarkup(g),
+		NewToivoLiteByMarkup(g),
+		NewPizzaReaderByMarkup(g),
+		NewMeowingByMarkup(g),
+		NewMangaHub(g),
+		NewKomaVerse(g),
+		NewGroupLe(g),
+		NewReiManga(g),
+		NewFansubsCat(g),
+		NewM440(g),
+		NewToonkotsu(g),
+		NewMangagoByMarkup(g),
+		NewSubmanhwa(g),
+		NewMangaskai(g),
+		NewMangavault(g),
+		NewXcomic(g),
+		plainHTML,
+		NewTcb(g),
+		NewJestful(g),
+		// Hosts outside the domain lists, detected by markup once the others
+		// declined, so only the URLs they left are fetched
+		NewGigaviewerByMarkup(g),
+		NewComiciByMarkup(g),
+		NewCoffeemanga(g),
+		NewManhwaWeb(g),
+	}
+}
+
+// lastResortSites returns the grabbers matched by markup once PlainHTML's
+// chapter-URL fallback has declined, since themesia pages are WordPress posts too.
+func lastResortSites(g *Grabber) []Site {
+	return []Site{NewWordPressCategory(g), NewBlogger(g)}
+}
+
 // pageLanguage returns the primary subtag of the page's <html lang>, lowercased
 // ("es-ES" is "es"), or "" when the page doesn't say.
 func pageLanguage(doc *goquery.Document) string {
@@ -346,20 +375,6 @@ func pageLanguage(doc *goquery.Document) string {
 func (g Grabber) BaseUrl() string {
 	u, _ := url.Parse(g.URL)
 	return u.Scheme + "://" + u.Host
-}
-
-// retryFlakyHosts are the sites whose origin fails pages at random with a
-// 404 or 5xx (see Page.RetryFlaky).
-var retryFlakyHosts = []string{"mangazin.org"}
-
-// retryFlaky reports whether the site's pages opt in to Page.RetryFlaky
-func (g *Grabber) retryFlaky() bool {
-	if g == nil {
-		return false
-	}
-	u, _ := url.Parse(g.URL)
-	host := strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
-	return slices.Contains(retryFlakyHosts, host)
 }
 
 // GetPreferredLanguage returns the preferred language for the site
@@ -433,7 +448,7 @@ func NewSite(url string, settings *Settings) (Site, []error) {
 		return nil, []error{errors.New("invalid url")}
 	}
 
-	g := &Grabber{URL: url, Settings: settings}
+	g := &Grabber{URL: url, Settings: settings, link: url}
 
 	return g.IdentifySite()
 }

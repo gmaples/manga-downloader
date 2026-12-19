@@ -3,32 +3,16 @@
 package core
 
 import (
-	"path/filepath"
 	"strings"
 	"unicode"
 
 	"golang.org/x/text/language"
 
 	"github.com/elboletaire/manga-downloader/grabber"
-	"github.com/elboletaire/manga-downloader/packer"
 )
 
 // LanguageMultiple tags a run whose chapters name more than one language
 const LanguageMultiple = "mul"
-
-// SeriesDir is the folder a run with series folders saves into: one folder
-// named after title (packer.SanitizeDirname, shortened so the whole name fits
-// packer.MaxNameBytes) inside root, with " [lang]" appended when lang isn't empty. root is used as given, so the folder picker
-// still picks the parent and reruns reuse the same folder.
-func SeriesDir(root, title, lang string) string {
-	suffix := ""
-	if lang != "" {
-		suffix = " [" + lang + "]"
-	}
-	name := packer.SanitizeDirname(title, packer.MaxNameBytes-len(suffix)) + suffix
-
-	return filepath.Join(root, name)
-}
 
 // languaged is a listed chapter that says its language (grabber.Chapter)
 type languaged interface {

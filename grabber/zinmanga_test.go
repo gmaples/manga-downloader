@@ -3,14 +3,12 @@
 package grabber
 
 import (
-	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/PuerkitoBio/goquery"
 )
 
 const zinmangaSeriesURL = "https://www.zinmanga.net/manga/academy-idolmaster-gold-rush"
@@ -51,68 +49,6 @@ func TestZinmangaResolveSeriesURL(t *testing.T) {
 		z.resolveSeriesURL()
 		if z.URL != c.want {
 			t.Errorf("resolveSeriesURL(%q) = %q, want %q", c.input, z.URL, c.want)
-		}
-	}
-}
-
-func TestZinmangaChaptersFixture(t *testing.T) {
-	body, err := os.ReadFile("testdata/zinmanga/chapters-1.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var feed zinmangaChaptersFeed
-	if err := json.Unmarshal(body, &feed); err != nil {
-		t.Fatalf("decoding feed: %v", err)
-	}
-	if !feed.Success || feed.Data.LastPage != 3 {
-		t.Fatalf("feed = success %v, last_page %d; want success and 3 pages", feed.Success, feed.Data.LastPage)
-	}
-
-	got := zinmangaChapters(feed.Data.Chapters)
-	wants := []struct {
-		number float64
-		slug   string
-		label  string
-	}{
-		{24, "chapter-24", "Chapter 24"},
-		{23, "chapter-23", "Chapter 23"},
-	}
-	if len(got) != len(wants) {
-		t.Fatalf("got %d chapters, want %d", len(got), len(wants))
-	}
-	for i, w := range wants {
-		c := got[i].(*ZinmangaChapter)
-		if c.Number != w.number || c.Slug != w.slug || ChapterLabel(c) != w.label {
-			t.Errorf("chapter[%d] = {Number %v, Slug %q, Label %q}, want {%v, %q, %q}",
-				i, c.Number, c.Slug, ChapterLabel(c), w.number, w.slug, w.label)
-		}
-	}
-}
-
-func TestZinmangaPagesFixture(t *testing.T) {
-	f, err := os.Open("testdata/zinmanga/chapter.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-
-	doc, err := goquery.NewDocumentFromReader(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	pages := zinmangaPages(doc)
-	wants := []string{
-		"https://img-r1.2xstorage.com/academy-idolmaster-gold-rush/1/0.webp",
-		"https://img-r1.2xstorage.com/academy-idolmaster-gold-rush/1/1.webp",
-	}
-	if len(pages) != len(wants) {
-		t.Fatalf("got %d pages, want %d (the logo image is not a reader page)", len(pages), len(wants))
-	}
-	for i, w := range wants {
-		if pages[i].URL != w || pages[i].Number != int64(i+1) {
-			t.Errorf("page[%d] = {Number %d, URL %q}, want {%d, %q}", i, pages[i].Number, pages[i].URL, i+1, w)
 		}
 	}
 }
@@ -177,12 +113,25 @@ func TestZinmangaFetch(t *testing.T) {
 		t.Fatalf("chapters = %q, want %q", got, want)
 	}
 
+	if s := chapters[0].(*ZinmangaChapter).Slug; s != "chapter-24" {
+		t.Errorf("chapters[0] slug = %q, want chapter-24", s)
+	}
+
 	chapter, err := z.FetchChapter(chapters[0])
 	if err != nil {
 		t.Fatalf("FetchChapter() error: %v", err)
 	}
 	if chapter.PagesCount != 2 || len(chapter.Pages) != 2 {
-		t.Errorf("FetchChapter() got %d pages, want 2", len(chapter.Pages))
+		t.Fatalf("FetchChapter() got %d pages, want 2", len(chapter.Pages))
+	}
+	// the logo image is not a reader page, and each page is numbered by position
+	for i, want := range []string{
+		"https://img-r1.2xstorage.com/academy-idolmaster-gold-rush/1/0.webp",
+		"https://img-r1.2xstorage.com/academy-idolmaster-gold-rush/1/1.webp",
+	} {
+		if chapter.Pages[i].URL != want || chapter.Pages[i].Number != int64(i+1) {
+			t.Errorf("page[%d] = {Number %d, URL %q}, want {%d, %q}", i, chapter.Pages[i].Number, chapter.Pages[i].URL, i+1, want)
+		}
 	}
 }
 
@@ -232,5 +181,47 @@ func TestZinmangaFetchChapterWithoutPages(t *testing.T) {
 	})
 	if err == nil {
 		t.Errorf("FetchChapter() = %d pages, nil; want an error when the reader has no images", len(chapter.Pages))
+	}
+}
+
+// TestZinmangaLinkRoundTrip lands pasted chapter links on their chapter through
+// the chapters api, and a series link on nothing
+func TestZinmangaLinkRoundTrip(t *testing.T) {
+	fixtures := map[string]string{}
+	for _, host := range []string{"https://www.zinmanga.net", "https://zinmanga.net"} {
+		fixtures[host+"/manga/academy-idolmaster-gold-rush"] = "zinmanga/series.html"
+		fixtures[host+"/manga/academy-idolmaster-gold-rush/"] = "zinmanga/series.html"
+		for page := 1; page <= 3; page++ {
+			key := fmt.Sprintf("%s/api/comics/academy-idolmaster-gold-rush/chapters?page=%d", host, page)
+			fixtures[key] = fmt.Sprintf("zinmanga/chapters-%d.json", page)
+		}
+	}
+	const series = "https://www.zinmanga.net/manga/academy-idolmaster-gold-rush"
+	const id = "/manga/academy-idolmaster-gold-rush/chapter-24"
+	linkRoundTrip(t, func(g *Grabber) Site { return NewZinmanga(g) }, fixtures, []linkCase{
+		{link: series + "/chapter-24", wantID: id},
+		{link: series + "/chapter-24/", wantID: id},
+		{link: series + "/chapter-24/?x=1#p", wantID: id},
+		{link: "https://zinmanga.net/manga/academy-idolmaster-gold-rush/chapter-24", wantID: id},
+		{link: series, wantID: ""},
+		{link: series + "/", wantID: ""},
+	})
+}
+
+// TestZinmangaLinkedID checks the pasted links that name nothing or a chapter
+// before any request is made
+func TestZinmangaLinkedID(t *testing.T) {
+	const series = "https://www.zinmanga.net/manga/academy-idolmaster-gold-rush"
+	cases := map[string]string{
+		series + "/chapter-24":      "/manga/academy-idolmaster-gold-rush/chapter-24",
+		series + "/chapter-24/?x=1": "/manga/academy-idolmaster-gold-rush/chapter-24/?x=1",
+		series + "/":                "",
+		series:                      "",
+	}
+	for link, want := range cases {
+		z := NewZinmanga(resolvedGrabber(link, series))
+		if got := z.LinkedID(); got != want {
+			t.Errorf("LinkedID(%q) = %q, want %q", link, got, want)
+		}
 	}
 }

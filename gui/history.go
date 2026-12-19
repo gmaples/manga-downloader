@@ -37,6 +37,10 @@ type HistoryEntry struct {
 	// Chapters are the series' chapters a download took, in the order they
 	// were added, by their row's label
 	Chapters []HistoryChapter
+	// Library is set once the series, downloaded, was added to the library
+	// (or found there already), so one removed from the library later isn't
+	// added again (see followDownloaded)
+	Library bool
 }
 
 // HistoryChapter is a chapter of a HistoryEntry: its label as the Activity
@@ -142,6 +146,9 @@ func formatHistory(entries []HistoryEntry) []byte {
 			b.WriteString("when: " + e.When.Local().Format(historyTime) + "\n")
 		}
 		b.WriteString("open: " + yesNo[e.Open] + "\n")
+		if e.Library {
+			b.WriteString("library: yes\n")
+		}
 		for _, ch := range e.Chapters {
 			key := "todo"
 			if ch.Done {
@@ -208,6 +215,8 @@ func parseHistory(r io.Reader) []HistoryEntry {
 			}
 		case "open":
 			cur.Open = isYes(value)
+		case "library":
+			cur.Library = isYes(value)
 		case "done", "todo":
 			if value != "" {
 				cur.Chapters = append(cur.Chapters, HistoryChapter{Label: value, Done: key == "done"})
@@ -282,8 +291,7 @@ func (c *Controller) addAdultTitleLocked(title string) {
 	c.adultTitles[title] = true
 }
 
-// maskLineLocked replaces the adult titles in a log line, its text and its
-// message's arguments, with adultMask: file and folder names carry the title
+// maskLineLocked replaces the adult titles in a log line's text with adultMask: file and folder names carry the title
 // too. The caller holds c.mu.
 func (c *Controller) maskLineLocked(line LogLine) LogLine {
 	if len(c.adultTitles) == 0 {
@@ -296,21 +304,6 @@ func (c *Controller) maskLineLocked(line LogLine) LogLine {
 		return s
 	}
 	line.Text = mask(line.Text)
-	if line.Msg != nil {
-		m := *line.Msg
-		m.Text = mask(m.Text)
-		if m.Args != nil {
-			args := make(map[string]any, len(m.Args))
-			for k, v := range m.Args {
-				if s, ok := v.(string); ok {
-					v = mask(s)
-				}
-				args[k] = v
-			}
-			m.Args = args
-		}
-		line.Msg = &m
-	}
 	return line
 }
 

@@ -5,9 +5,11 @@ The project site, published to GitHub Pages at <https://mangadownloader.cat/> by
 release's build workflows succeed, so the site only shows what's released. A
 manual run (dispatched from `master`, the only branch the Pages environment
 deploys from) covers urgent fixes, and the daily stats refresh rebuilds the
-latest release.
+latest release, or the manual deploy when it's newer: the build writes its
+commit to `build-sha.txt`, which the refresh reads from the live site, so a
+dispatch stays up until the next release replaces it.
 
-One static page per language (English at `/`, Spanish at `/es/`, Catalan at `/ca/`, Japanese at `/ja/`): Vite and TypeScript, no UI framework. Everything is in
+One static page per language (English at `/en/`, Spanish at `/es/`, Catalan at `/ca/`, Japanese at `/ja/`; `/` redirects to the visitor's, see [Languages](#languages)): Vite and TypeScript, no UI framework. Everything is in
 the built HTML, so it works and indexes without JavaScript; the script only
 picks the right download for the visitor's OS, filters the sites list and adds
 copy buttons. The page text is translated at build time with i18next.
@@ -16,7 +18,7 @@ copy buttons. The page text is translated at build time with i18next.
 
 ```bash
 pnpm install
-pnpm dev       # http://localhost:5173/manga-downloader/ (also serves /es/, /ca/ and /ja/)
+pnpm dev       # http://localhost:5173/manga-downloader/ (English; also serves /en/, /es/, /ca/ and /ja/)
 pnpm test      # vitest
 pnpm build     # typecheck + build to dist/
 pnpm preview   # serve dist/
@@ -47,22 +49,28 @@ pnpm preview   # serve dist/
   API request hits the rate limit. The browser fetches it again to show a newer
   release if one was published since the build.
 - **Brand assets**: copied from the approved brand kit into `src/assets/brand/`
-  and `public/` (favicons, `opengraph.png`). Don't redraw them.
+  and `public/` (favicons). Don't redraw them.
+- **Sonor banner**: the wide and narrow light/dark WebPs in `src/assets/sonor/` (and
+  `../assets/sonor/` for the README) come from the Sonor repo's promo-strip build, one set
+  per language (`sonor-promo-{wide,narrow}-<lang>-{light,dark}.webp`). Don't edit them by
+  hand: change the copy in that build and render all four languages again.
 - **Manuals**: `docs/cli.md` and `docs/app.md` render to English pages at `/docs/cli/`
   and `/docs/app/` (`build/docs.ts`, wired in by the `site-data` plugin). Links between
   them point to the pages, other repo files to GitHub, and the screenshots and demo GIFs
   are copied to `docs/media/` from the checkout, so they match the release built. Their
   titles and descriptions live in `MANUALS`; they're not translated and not in `hreflang`.
 - **Social cards**: each language's `og:image`, `twitter:image` and JSON-LD image
-  point to its own card (`%OG_IMAGE%`, from `ogImage` in `LANG_INFO`). English keeps
-  the brand's `public/opengraph.png`; es, ca and ja are `public/opengraph-<lang>.png`,
-  committed and rendered offline by `build/opengraph.mjs` from the master SVG
+  point to its own card (`%OG_IMAGE%`, from `ogImage` in `LANG_INFO`). English is
+  `public/opengraph.png`; es, ca and ja are `public/opengraph-<lang>.png`. All four are
+  committed and rendered offline by `build/opengraph.mjs` from the brand's master SVG
   (minus its tagline and chips, which the script sets as text from `build/opengraph/card.html`,
-  `chips.json` and each locale's `meta.socialTitle`). Regenerate after changing one with
-  `node build/opengraph.mjs` (default: es ca ja; `--out DIR` to compare, and `en` renders
-  the English card through the same template). It needs Chromium (`CHROME` env var,
-  default `chromium`), and ImageMagick for the 256-colour PNG. Each card's `imageAlt`
-  quotes its tagline, so update that with the locale.
+  `chips.json` and each locale's `meta.socialTitle`), so the English card's chips can differ
+  from the master's. Regenerate after changing one with
+  `node build/opengraph.mjs` (default: en es ca ja; `--out DIR` to compare). It needs Chromium (`CHROME` env var,
+  default `chromium`; on macOS the path of Chrome's binary inside its `.app`), and ImageMagick
+  for the 256-colour PNG. Open every card afterwards: four chips must end before the right
+  edge (the Japanese ones are the widest). Each card's `imageAlt` quotes its tagline, so
+  update that with the locale.
 - **Terminal GIFs**: copied from the repo's `assets/demos/` into the gitignored
   `src/assets/demos/` by the `site-demos` plugin in `vite.config.ts`, so Vite
   fingerprints them like the screenshots. The Pages build checks out the latest
@@ -122,6 +130,17 @@ panel's left edge, so no edge of the list shows in it). The numbers assume the
 | `parts`             | `08-parts-{light,dark}.png`             | `1062x787+117+405`  |
 | `finished-run`      | `05-done-{light,dark}.png`              | `680x787+1203+405`  |
 | `skip-existing`     | `14-skip-existing-{light,dark}.png`     | `680x787+1203+405`  |
+| `library-list`      | `15-library-{light,dark}.png`           | `1062x834+117+358`  |
+| `library-update`    | `17-library-updating-{light,dark}.png`  | `680x834+1203+358`  |
+
+The two Library crops (the list, and the Activity panel during an update) start higher
+than the others, as the Library view has no source bar under its header. Their geometry
+was measured on the app's mock in a browser, before the shots were first taken: check it
+on the real captures at that retake. Their figures in `index.html` are `data-optional`:
+`dropMissingShots` (`build/screenshots.ts`) leaves out a figure whose English WebP isn't
+in `src/assets/screenshots/`, and the section's text then fills the row, so the Library
+section works before and after the retake. Once the WebPs are committed the figures show
+with no other change.
 
 To regenerate from the originals, run it with the captures' folder (made by
 `tools/screenshots/capture-all.sh`, on macOS) and an output folder, from `website/`:
@@ -167,17 +186,21 @@ Strings live in `locales/{en,es,ca,ja}.json` (i18next JSON v4: nested keys, `_on
 
 `index.html` is the template. `{{t:key}}` inserts HTML, `{{a:key}}` attribute-escaped text, `{{j:key}}` JSON-escaped text, and an optional `:sites|others|browsers` picks the plural count.
 
-The `site-data` plugin renders it with i18next at build time. `es/`, `ca/` and `ja/` `index.html` are stubs it replaces.
+The `site-data` plugin renders it with i18next at build time. `en/`, `es/`, `ca/` and `ja/` `index.html` are stubs it replaces. `/` is built from the template itself, as a second copy of the English page.
 
 Asset URLs in the template must be root-absolute (`/src/...`).
 
 Strings that scripts write live under `runtime` and are embedded as JSON (`#i18n-runtime`). `src/i18n.ts` formats them without i18next.
 
-Every page offers the others in a hidden banner per language (`languageBanner` in the locales), which `main.ts` shows when the visitor's first preferred language (`preferredLang` in `src/lang.ts`) is published and differs from the page's. Nothing redirects, so every URL stays put for search engines. Closing the banner or following its link saves the choice in `localStorage` (`md:lang`), as the header switcher does, and turns the banner off.
+In production `/` is never served: the `manga-downloader-lang` Worker (see [`worker/README.md`](../worker/README.md#language-redirect-manga-downloader-lang)) answers it with a 302 to `/<lang>/`, the language the visitor picked before, else the first published one in `Accept-Language`, else English. Only `/` redirects, so every language URL stays put for search engines. Without the Worker (the `github.io` build, `pnpm dev`, the Cloudflare proxy turned off) `/` shows the English page.
+
+A click in the header's switcher saves that language in the `md_lang` cookie (`langCookie` in `src/lang.ts`: one year, `Path=/`, `SameSite=Lax`, `Secure`), which the Worker reads. Only a language the visitor chose is stored, never a detected one, so it falls under the ePrivacy exemption for user-chosen preferences and the site needs no cookie banner.
+
+The header's language switcher is a pill of the four languages; at 480 px and below it becomes a `<details>` menu with the same links (`build/switcher.ts`), so it works without JavaScript, and `main.ts` only closes it on Escape, an outside click or focus leaving it.
 
 The build also emits `404.html` (no script, `noindex`, the site's stylesheet) for GitHub Pages to serve on missing paths.
 
-Each page gets `hreflang` alternates (plus `x-default` pointing to English), `og:locale` and its alternates, and its own canonical URL. `sitemap.xml` lists all four pages.
+Each page gets `hreflang` alternates (plus `x-default` pointing to `/en/`), `og:locale` and its alternates, and its own canonical URL. The `/` copy's canonical, `og:url` and JSON-LD `url` are `/en/`. `sitemap.xml` lists the four language pages, not `/`.
 
 Tests check that every locale has en's keys, placeholders and tags.
 
@@ -191,7 +214,7 @@ The supported-sites notes are translated part by part: each comma-separated part
 
 The download statistics in the hero section (numbers and labels like "downloads", "Docker pulls") live under `stats.*` in each locale file. The compact numbers (`11K+`) stay in that notation across all languages, even though `Intl.NumberFormat('compact')` would produce language-specific text like "11 mil"; see `build/stats.ts`.
 
-To add a language: add it to `LANGS`/`LANG_INFO`, create `locales/xx.json` and an `xx/index.html` stub, and add its `languageBanner` entry to every locale file.
+To add a language: add it to `LANGS`/`LANG_INFO`, and create `locales/xx.json` and an `xx/index.html` stub. The Worker imports `LANGS` from `src/lang.ts`, and the worker workflows watch that file, so the merge redeploys it with the new language.
 
 ## Another domain
 
@@ -201,3 +224,4 @@ canonical and social URLs, `robots.txt` and `sitemap.xml`. SITE_URL also drives 
 set `SITE_URL=https://example.com/` in the workflow; without one, the
 project site needs `BASE_PATH=/manga-downloader/` and
 `SITE_URL=https://elboletaire.github.io/manga-downloader/`.
+The language Worker's route is `mangadownloader.cat/*` only, so on any other domain `/` is plain English.

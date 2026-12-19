@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       build:
-        description: Build number N (tag v25.3.0-series-folders.N)
+        description: Build number N (tag v29.0.0-series-folders.N)
         required: true
 
 permissions:
@@ -19,8 +19,8 @@ jobs:
     name: macOS universal
     runs-on: macos-latest
     env:
-      TAG: v25.3.0-series-folders.${{ inputs.build }}
-      PRODUCT_VERSION: 25.3.0.${{ inputs.build }}
+      TAG: v29.0.0-series-folders.${{ inputs.build }}
+      PRODUCT_VERSION: 29.0.0.${{ inputs.build }}
     steps:
     - uses: actions/checkout@v7
     - uses: actions/setup-go@v7
@@ -39,7 +39,7 @@ jobs:
         cache: pnpm
         cache-dependency-path: gui/frontend/pnpm-lock.yaml
     - name: Install the Wails CLI
-      run: make install/wails
+      run: make install/wails3
     - name: Build the app bundle
       working-directory: gui
       run: |

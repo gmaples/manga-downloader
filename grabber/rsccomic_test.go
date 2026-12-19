@@ -159,6 +159,18 @@ func TestParseRSCComicSeriesPageLocked(t *testing.T) {
 	if len(page.Chapters) != 2 || !page.Chapters[0].IsLocked || page.Chapters[1].IsLocked {
 		t.Errorf("chapters = %+v, want [locked free]", page.Chapters)
 	}
+
+	r := &RSCComic{Grabber: &Grabber{URL: "https://witchtoons.net/series/comic/s"}, pages: map[int]*rscComicSeriesPage{1: page}}
+	chapters, errs := r.FetchChapters()
+	if len(errs) != 0 {
+		t.Fatalf("FetchChapters() errors: %v", errs)
+	}
+	if len(chapters) != 2 {
+		t.Fatalf("FetchChapters() = %d chapters, want 2", len(chapters))
+	}
+	if !LockedOf(chapters[0]) || LockedOf(chapters[1]) {
+		t.Errorf("LockedOf() = %v, %v; want the locked chapter then the free one", LockedOf(chapters[0]), LockedOf(chapters[1]))
+	}
 }
 
 func TestFormatChapterNumber(t *testing.T) {
@@ -258,4 +270,23 @@ func TestRSCComicTest(t *testing.T) {
 			t.Errorf("Test(%q) rewrote URL to %q, want %q", c.url, r.URL, wantURL)
 		}
 	}
+}
+
+// TestRSCComicLinkRoundTrip lands pasted chapter links on their chapter, whose
+// listed ids are reader paths: a trailing slash or query must not stop a match.
+func TestRSCComicLinkRoundTrip(t *testing.T) {
+	const (
+		series = "https://witchtoons.net/series/comic/all-my-summons-have-sss-rank-talents"
+		reader = "/series/comic/all-my-summons-have-sss-rank-talents/chapter/"
+	)
+	fixtures := map[string]string{
+		series: "rsccomic/series.html",
+	}
+	linkRoundTrip(t, func(g *Grabber) Site { return NewRSCComic(g) }, fixtures, []linkCase{
+		{link: "https://witchtoons.net" + reader + "2", wantID: reader + "2"},
+		{link: "https://witchtoons.net" + reader + "2/", wantID: reader + "2"},
+		{link: "https://witchtoons.net" + reader + "2?x=1#p", wantID: reader + "2"},
+		{link: "https://witchtoons.net" + reader + "4", wantID: reader + "4"},
+		{link: series, wantID: ""},
+	})
 }

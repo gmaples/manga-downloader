@@ -9,7 +9,7 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
+	"fmt"
 	"strings"
 	"time"
 
@@ -52,9 +52,9 @@ func (c *Controller) Running() bool {
 // with a copy, so a later Configure never reaches it.
 func (c *Controller) Start() error {
 	c.mu.Lock()
-	if c.loading {
+	if c.busyLocked() {
 		c.mu.Unlock()
-		return errBusy
+		return c.busyError()
 	}
 	if c.series == nil {
 		c.mu.Unlock()
@@ -83,11 +83,16 @@ func (c *Controller) Start() error {
 	if volumes && !parts {
 		c.settings.Volumes = c.runVolumes()
 	}
+	// a box of "no" runs with the empty value, which Validate leaves; the
+	// window's settings get their auto spec back (see below)
+	noVolumes := volumes && !parts && core.IsNoVolumes(c.settings.Volumes)
 	skip, err := core.Validate(c.settings)
 	if err != nil {
+		c.restoreNoVolumesLocked(noVolumes)
 		c.mu.Unlock()
 		return err
 	}
+	volumes = c.settings.Volumes != ""
 
 	var chapters grabber.Filterables
 	var numbers []float64
@@ -100,27 +105,9 @@ func (c *Controller) Start() error {
 		}
 	}
 	if len(chapters) == 0 {
+		c.restoreNoVolumesLocked(noVolumes)
 		c.mu.Unlock()
 		return uiErr("errors.selectOne", nil, nil)
-	}
-	// the run's folder: the picked one, or with series folders on, the
-	// series' folder inside it, made now, as the archivers make no folders
-	outDir := runDir(c.settings, c.series, chapters)
-	if outDir != c.settings.OutputDir {
-		// made with the controller free, as a card can be slow to answer;
-		// a load or another Start of the series meanwhile wins
-		series := c.series
-		c.mu.Unlock()
-		err := mkdirAll(outDir, 0o755)
-		c.mu.Lock()
-		if err != nil {
-			c.mu.Unlock()
-			return uiErr("errors.seriesFolder", map[string]any{"path": outDir}, err)
-		}
-		if c.loading || c.series != series || c.seriesGroupLocked() != nil {
-			c.mu.Unlock()
-			return errBusy
-		}
 	}
 	rows := len(chapters)
 	if c.settings.Bundle {
@@ -132,6 +119,7 @@ func (c *Controller) Start() error {
 		spec, _ := core.ParseVolumes(c.settings.Volumes)
 		groups, loose, err := core.GroupVolumes(chapters, spec)
 		if err != nil {
+			c.restoreNoVolumesLocked(noVolumes)
 			c.mu.Unlock()
 			return err
 		}
@@ -157,6 +145,8 @@ func (c *Controller) Start() error {
 	g.settings = settings
 	c.settings = new(grabber.Settings)
 	*c.settings = *settings
+	// the window's box keeps "no" as the auto spec, as upstream's run gives it back
+	c.restoreNoVolumesLocked(noVolumes)
 	setSiteSettings(g.site, settings)
 	if settings.Bundle {
 		g.bundle = &Job{}
@@ -165,11 +155,8 @@ func (c *Controller) Start() error {
 		g.jobs = append(g.jobs, g.bundle)
 	}
 	c.groups = append(c.groups, g)
+	// the series folder, when on, is made by core.Download (see Series.Dir)
 	series := c.series.WithSettings(settings)
-	if outDir != settings.OutputDir {
-		// a copy that saves there, so the picked folder stays the option
-		series = series.WithOutputDir(outDir)
-	}
 	rng := g.rng
 	g.series, g.skip = series, skip
 	g.siteKey = ratelimit.SiteKey(g.site.BaseUrl())
@@ -185,24 +172,30 @@ func (c *Controller) Start() error {
 	c.recordGroupLocked(g)
 	c.kickHistory()
 	c.rememberStartLocked()
-	c.appendMsgLocked(LogInfo, msg("log.downloading", map[string]any{"count": len(chapters), "title": series.Title}))
+	c.appendLogLocked(LogInfo, fmt.Sprintf("Downloading %s of %s", chaptersText(len(chapters)), series.Title))
 	loadRelease := c.loadRelease
 	c.loadRelease = nil
 	c.mu.Unlock()
 	c.emit()
 
-	// the browser's visibility is read when it starts, so it must follow the
-	// option as of this run, not the one in force when the series was loaded
-	browser.SetVisible(settings.BrowserVisible)
-	// Hold keeps the browser open; releasing closes it when the last group is done
-	release := c.hold()
-	// taken over from the load, after the run's own hold, so the browser the
-	// load opened stays open for this run instead of closing and reopening
-	if loadRelease != nil {
-		loadRelease()
-	}
 	go func() {
+		// kicked after the release below (deferred first, so it runs last):
+		// no library probe starts while a group runs
+		defer c.kickProbes()
+		// a probe that started before this group holds the browser
+		// unattended until it ends
+		c.awaitProbe()
+		// the browser's visibility is read when it starts, so it must follow the
+		// option as of this run, not the one in force when the series was loaded
+		browser.SetVisible(settings.BrowserVisible)
+		// Hold keeps the browser open; releasing closes it when the last group is done
+		release := c.hold()
 		defer release()
+		// taken over from the load, after the run's own hold, so the browser the
+		// load opened stays open for this run instead of closing and reopening
+		if loadRelease != nil {
+			loadRelease()
+		}
 		c.run(ctx, g, series, chapters, skip, rng)
 	}()
 	return nil
@@ -213,7 +206,7 @@ func (c *Controller) Start() error {
 // group was cancelled, and sums them up in one summary.
 func (c *Controller) run(ctx context.Context, g *group, series *core.Series, chapters grabber.Filterables, skip []ranges.Range, rng string) {
 	s := &Summary{
-		Dir:     series.OutputDir(),
+		Dir:     series.Dir(),
 		Bundled: g.bundle != nil,
 		Parts:   g.runinfo.Parts,
 	}
@@ -287,9 +280,6 @@ func (c *Controller) Cancel() {
 	c.cancelGroups(func(*group) bool { return true })
 }
 
-// mkdirAll is os.MkdirAll; tests slow it down
-var mkdirAll = os.MkdirAll
-
 // shutdownWait bounds how long quitting waits for a run to wind down and for
 // the browser to close, so a stuck render can't hang the window's exit
 const shutdownWait = 3 * time.Second
@@ -298,9 +288,11 @@ const shutdownWait = 3 * time.Second
 // the app. It waits at most shutdownWait for each step. Safe to call more
 // than once.
 func (c *Controller) Shutdown() {
+	c.stopProbes()
 	c.Cancel()
+	c.CancelLibrary()
 	deadline := time.Now().Add(shutdownWait)
-	for c.Running() && time.Now().Before(deadline) {
+	for (c.Running() || c.lib.updating()) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	// what the groups got to, for the next launch's Activity pane
@@ -397,7 +389,7 @@ func (e events) FetchFailed(listed grabber.Filterable, err error) {
 		j.setReasonErr(err)
 		g.jobs = append(g.jobs, j)
 	}
-	c.appendMsgLocked(LogError, msg("log.errorFetching", map[string]any{"label": g.releaseLabel(listed), "reason": err.Error()}))
+	c.appendLogLocked(LogError, fmt.Sprintf("error fetching %s: %s", g.releaseLabel(listed), err))
 	c.mu.Unlock()
 	c.emit()
 }
@@ -410,7 +402,7 @@ func (e events) Skipped(ch *grabber.Chapter) {
 	if g.bundle == nil && g.chapVol[ch] == nil {
 		g.endRow(ch, JobSkipped, msg("job.reason.skipped", nil))
 	}
-	c.appendMsgLocked(LogWarn, msg("log.skipping", map[string]any{"label": g.releaseLabel(ch)}))
+	c.appendLogLocked(LogWarn, fmt.Sprintf("skipping %s: every page is excluded by --skip-pages", g.releaseLabel(ch)))
 	c.mu.Unlock()
 	c.emit()
 }
@@ -438,7 +430,7 @@ func (e events) Exists(listed grabber.Filterable, name string) {
 		j.setReason(reason)
 		g.jobs = append(g.jobs, j)
 	}
-	c.appendMsgLocked(LogInfo, msg("log.exists", map[string]any{"name": name}))
+	c.appendLogLocked(LogInfo, fmt.Sprintf("skipping %s: it's already in the folder", name))
 	c.mu.Unlock()
 	c.emit()
 }
@@ -452,7 +444,7 @@ func (e events) FilenameFailed(ch *grabber.Chapter, err error) {
 	if g.bundle == nil {
 		g.endRow(ch, JobFailed, reason)
 	}
-	c.appendMsgLocked(LogError, msg("log.errorFilename", map[string]any{"label": g.releaseLabel(ch), "reason": err.Error()}))
+	c.appendLogLocked(LogError, fmt.Sprintf("error creating filename for %s: filename: %s", g.releaseLabel(ch), err))
 	c.mu.Unlock()
 	c.emit()
 }
@@ -487,7 +479,7 @@ func (e events) Page(ch *grabber.Chapter, idx int, err error) {
 	c.mu.Lock()
 	g.trackPage(ch, err)
 	if err != nil {
-		c.appendMsgLocked(LogError, msg("log.errorPage", map[string]any{"page": idx + 1, "label": g.releaseLabel(ch), "reason": err.Error()}))
+		c.appendLogLocked(LogError, fmt.Sprintf("error downloading page %d of %s: %s", idx+1, g.releaseLabel(ch), err))
 	} else if j := g.jobFor(ch); j != nil && !j.Volume && g.live(ch) {
 		// a volume's row moves with VolumeProgress instead
 		j.Done += core.DownloadWeight
@@ -513,7 +505,7 @@ func (e events) DownloadFailed(ch *grabber.Chapter, err error) {
 		j.setReason(reason)
 		j.clearStatus()
 	}
-	c.appendMsgLocked(LogError, msg("log.errorDownload", map[string]any{"label": g.releaseLabel(ch), "reason": err.Error()}))
+	c.appendLogLocked(LogError, fmt.Sprintf("error downloading %s: %s", g.releaseLabel(ch), err))
 	c.mu.Unlock()
 	c.emit()
 }
@@ -542,7 +534,7 @@ func (e events) Packed(ch *grabber.Chapter, name string, err error) {
 			j.State = JobFailed
 			j.setReason(reason)
 		}
-		c.appendMsgLocked(LogError, msg("log.packFailed", map[string]any{"label": g.releaseLabel(ch), "reason": err.Error()}))
+		c.appendLogLocked(LogError, fmt.Sprintf("%s: packing: %s", g.releaseLabel(ch), err))
 	} else {
 		g.stats.saved++
 		if j != nil {
@@ -550,7 +542,7 @@ func (e events) Packed(ch *grabber.Chapter, name string, err error) {
 			// the skipped pages were never counted, so the bar is exact only now
 			j.Done = j.Total
 		}
-		c.appendMsgLocked(LogInfo, msg("log.saved", map[string]any{"name": name}))
+		c.appendLogLocked(LogInfo, "saved "+name)
 	}
 	c.mu.Unlock()
 	c.emit()
@@ -625,10 +617,6 @@ func (e events) VolumePacking(v *core.Volume) {
 	c.emit()
 }
 
-// volumeScale is the Total of a volume's row, whose Done is VolumeProgress's
-// fraction of it
-const volumeScale = 10000
-
 func (e events) VolumeProgress(v *core.Volume, fraction float64) {
 	c, g := e.c, e.g
 	c.mu.Lock()
@@ -666,21 +654,21 @@ func (e events) VolumePacked(v *core.Volume, name string, err error) {
 			j.State = JobSkipped
 			j.setReason(msg("job.reason.exists", map[string]any{"name": name}))
 		}
-		c.appendMsgLocked(LogInfo, msg("log.exists", map[string]any{"name": name}))
+		c.appendLogLocked(LogInfo, fmt.Sprintf("skipping %s: it's already in the folder", name))
 	case err != nil:
 		g.stats.failures = append(g.stats.failures, newFailure(label, err))
 		if j != nil {
 			j.State = JobFailed
 			j.setReasonErr(err)
 		}
-		c.appendMsgLocked(LogError, msg("log.errorPacking", map[string]any{"label": label, "reason": err.Error()}))
+		c.appendLogLocked(LogError, fmt.Sprintf("error packing %s: %s", label, err))
 	default:
 		g.stats.volumes++
 		if j != nil {
 			j.State = JobDone
 			j.Done = j.Total
 		}
-		c.appendMsgLocked(LogInfo, msg("log.saved", map[string]any{"name": name}))
+		c.appendLogLocked(LogInfo, "saved "+name)
 	}
 	if j != nil {
 		j.clearStatus()

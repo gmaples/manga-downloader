@@ -42,6 +42,8 @@
     "emptyVolume": "no s'ha pogut descarregar cap dels seus capítols",
     "exists": "{{name}} ja existeix",
     "noPages": "no s'ha trobat cap pàgina",
+    "placeholderAll": "les {{pages}} pàgines són la mateixa imatge, segurament la imatge de substitució del servidor",
+    "placeholderMost": "{{same}} de {{pages}} pàgines són la mateixa imatge, segurament la imatge de substitució del servidor",
     "todo": "encara no descarregat"
   }
 }

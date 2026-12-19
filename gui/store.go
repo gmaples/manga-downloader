@@ -27,15 +27,15 @@ type OptionsDTO struct {
 	Scanlator        string `json:"scanlator"`
 	ConvertImages    string `json:"convertImages"`
 	JPEGQuality      int    `json:"jpegQuality"`
+	Concurrency      int    `json:"concurrency"`
+	ConcurrencyPages int    `json:"concurrencyPages"`
+	Retry            int    `json:"retry"`
 	Compress         bool   `json:"compress"`
 	SkipPages        string `json:"skipPages"`
+	SeriesFolder     bool   `json:"seriesFolder"`
 	SkipExisting     bool   `json:"skipExisting"`
 	FilenameTemplate string `json:"filenameTemplate"`
 	BrowserVisible   bool   `json:"browserVisible"`
-	// SeriesFolders and GuessLanguage are app-only (no CLI flag): a folder per
-	// series inside OutputDir, and the run's language tag on its name
-	SeriesFolders bool `json:"seriesFolders"`
-	GuessLanguage bool `json:"guessLanguage"`
 	// AgeCheck refuses titles a site rates above Age (16 or 18), which is
 	// kept while the check is off
 	AgeCheck bool `json:"ageCheck"`
@@ -55,6 +55,9 @@ type PrefsDTO struct {
 	// side panel and the log drawer to; 0 keeps the window's default
 	SideWidth int `json:"sideWidth,omitempty"`
 	LogHeight int `json:"logHeight,omitempty"`
+	// StartOnLibrary is whether a fresh launch opens on the Library view; it turns
+	// SimpleStart off, as the simple view hides the Series | Library switch
+	StartOnLibrary bool `json:"startOnLibrary"`
 }
 
 // maxPaneSize bounds a saved pane size; anything past it, or below 0, is the default (0)
@@ -69,10 +72,19 @@ func paneSize(px int) int {
 	return px
 }
 
+// optionsVersion is the version of the saved options: 1 means convertImages
+// knows svg, so an older file's AVIF-only choice gains it once on load
+const optionsVersion = 1
+
 // guiFile is what gui.json holds: the options and the preferences, flat
 type guiFile struct {
 	OptionsDTO
 	PrefsDTO
+	OptionsVersion int `json:"optionsVersion"`
+	// SeriesFolderDefaultOn marks a file saved since the fork turned Series
+	// folders on by default (build 63): builds 58 to 62 saved an "off" the
+	// user never chose, which a file without the mark has turned on once
+	SeriesFolderDefaultOn bool `json:"seriesFolderDefaultOn"`
 }
 
 // defaultPrefs are the preferences of a first run, and of any key gui.json leaves out
@@ -135,12 +147,34 @@ func applyPackAs(s *grabber.Settings, packAs string) {
 	}
 }
 
+// The CLI's defaults and hard limits for --concurrency, --concurrency-pages and
+// --retry (cmd/root.go, grabber.Site's settings)
+const (
+	DefaultChapterConcurrency = 5
+	MaxChapterConcurrency     = 5
+	DefaultPageConcurrency    = 10
+	MaxPageConcurrency        = 10
+	DefaultRetry              = 3
+	MaxRetry                  = 3
+)
+
+// savedCount returns a saved count when it's within [low, high], and def
+// otherwise, with a warning naming the CLI flag
+func savedCount(flag string, value, low, high, def int) int {
+	if value < low || value > high {
+		notice.Warn("ignoring the saved %s %d, using %d", flag, value, def)
+		return def
+	}
+
+	return value
+}
+
 // defaultSettings are the settings the CLI starts from, with the output
 // directory the GUI picks for a first run
 func defaultSettings() *grabber.Settings {
 	return &grabber.Settings{
-		MaxConcurrency:   grabber.MaxConcurrency{Chapters: 5, Pages: 10},
-		Retry:            1,
+		MaxConcurrency:   grabber.MaxConcurrency{Chapters: DefaultChapterConcurrency, Pages: DefaultPageConcurrency},
+		Retry:            DefaultRetry,
 		Format:           packer.FormatCBZ,
 		ReadingDirection: packer.ReadingDirectionRTL,
 		ConvertImages:    grabber.ConvertImagesDefault,
@@ -148,6 +182,9 @@ func defaultSettings() *grabber.Settings {
 		FilenameTemplate: packer.FilenameTemplateDefault,
 		OutputDir:        defaultOutputDir(),
 		Age:              grabber.AgeAdult,
+		// the fork's choice (Greg, 2026-12-18): each series in its own folder
+		// unless turned off; upstream and the CLI start it off
+		SeriesFolder: true,
 	}
 }
 
@@ -176,20 +213,24 @@ func optionsOf(s grabber.Settings) OptionsDTO {
 		Scanlator:        s.Scanlator,
 		ConvertImages:    s.ConvertImages,
 		JPEGQuality:      s.JPEGQuality,
+		Concurrency:      int(s.MaxConcurrency.Chapters),
+		ConcurrencyPages: int(s.MaxConcurrency.Pages),
+		Retry:            int(s.Retry),
 		Compress:         s.Compress,
 		SkipPages:        s.SkipPages,
+		SeriesFolder:     s.SeriesFolder,
 		SkipExisting:     s.SkipExisting,
 		FilenameTemplate: s.FilenameTemplate,
 		BrowserVisible:   s.BrowserVisible,
-		SeriesFolders:    s.SeriesFolders,
-		GuessLanguage:    s.GuessLanguage,
 		AgeCheck:         s.AgeCheck,
 		Age:              grabber.NormalizeAge(s.Age),
 	}
 }
 
-// applyOptions writes the window's options into s. Everything else in s, such
-// as the concurrency the window doesn't expose, is left alone.
+// applyOptions writes the window's options into s. Everything else in s is
+// left alone, and so is a concurrency or retry count outside the CLI's limits
+// (the window refuses those before they're sent), as a 0 concurrency would
+// never start a download.
 func applyOptions(s *grabber.Settings, o OptionsDTO) {
 	s.OutputDir = o.OutputDir
 	s.Format = o.Format
@@ -199,17 +240,25 @@ func applyOptions(s *grabber.Settings, o OptionsDTO) {
 	s.Scanlator = o.Scanlator
 	s.ConvertImages = o.ConvertImages
 	s.JPEGQuality = o.JPEGQuality
+	if o.Concurrency >= 1 && o.Concurrency <= MaxChapterConcurrency {
+		s.MaxConcurrency.Chapters = uint8(o.Concurrency)
+	}
+	if o.ConcurrencyPages >= 1 && o.ConcurrencyPages <= MaxPageConcurrency {
+		s.MaxConcurrency.Pages = uint8(o.ConcurrencyPages)
+	}
+	if o.Retry >= 0 && o.Retry <= MaxRetry {
+		s.Retry = uint8(o.Retry)
+	}
 	s.Compress = o.Compress
 	s.SkipPages = o.SkipPages
+	s.SeriesFolder = o.SeriesFolder
 	s.SkipExisting = o.SkipExisting
 	// the app dedupes whenever Skip existing is on (the CLI has --dedupe)
 	s.Dedupe = o.SkipExisting
 	s.FilenameTemplate = o.FilenameTemplate
 	s.BrowserVisible = o.BrowserVisible
-	s.SeriesFolders = o.SeriesFolders
 	s.AgeCheck = o.AgeCheck
 	s.Age = grabber.NormalizeAge(o.Age)
-	s.GuessLanguage = o.GuessLanguage
 }
 
 // guiConfigPath is where the options are saved, next to the Manga Plus secret
@@ -238,12 +287,28 @@ func loadOptions(path string, s *grabber.Settings) error {
 	if err := json.Unmarshal(data, &o); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	// files from before "Pack as" saved the bundle switch on its own
+	// files from before "Pack as" saved the bundle switch on its own, and files
+	// from before optionsVersion lack it (see the svg migration below)
 	var legacy struct {
-		Bundle *bool   `json:"bundle"`
-		PackAs *string `json:"packAs"`
+		Bundle         *bool   `json:"bundle"`
+		PackAs         *string `json:"packAs"`
+		OptionsVersion int     `json:"optionsVersion"`
+		// the fork's Series folders switch, before it took elboletaire's
+		// --series-folder: a file from then has no seriesFolder, so its value
+		// carries over, off included (the default is on now)
+		SeriesFolders         *bool `json:"seriesFolders"`
+		SeriesFolder          *bool `json:"seriesFolder"`
+		SeriesFolderDefaultOn bool  `json:"seriesFolderDefaultOn"`
 	}
 	_ = json.Unmarshal(data, &legacy)
+	// a seriesFolder saved without the fork's mark is from builds 58 to 62,
+	// which saved off as the default: on once (see guiFile)
+	if legacy.SeriesFolder != nil && !legacy.SeriesFolderDefaultOn {
+		o.SeriesFolder = true
+	}
+	if legacy.SeriesFolder == nil && legacy.SeriesFolders != nil {
+		o.SeriesFolder = *legacy.SeriesFolders
+	}
 	if legacy.PackAs == nil && legacy.Bundle != nil {
 		o.PackAs = PackChapters
 		if *legacy.Bundle {
@@ -279,11 +344,21 @@ func loadOptions(path string, s *grabber.Settings) error {
 		notice.Warn("ignoring the saved convert-images %q, using %q: %v", o.ConvertImages, grabber.ConvertImagesDefault, err)
 		o.ConvertImages = grabber.ConvertImagesDefault
 	}
+	// before optionsVersion SVG pages were always flattened, so an older choice
+	// gains svg once; "none" and empty stay as they are
+	if formats, _ := grabber.ParseConvertFormats(o.ConvertImages); legacy.OptionsVersion < optionsVersion && len(formats) > 0 && !formats.Has(grabber.ConvertSVG) {
+		o.ConvertImages = strings.TrimSpace(o.ConvertImages) + "," + grabber.ConvertSVG
+	}
 	// the range core.Validate enforces at Start, so a saved 0 falls back now
 	if o.JPEGQuality < 1 || o.JPEGQuality > 100 {
 		notice.Warn("ignoring the saved jpeg-quality %d, using %d", o.JPEGQuality, grabber.JPEGQualityDefault)
 		o.JPEGQuality = grabber.JPEGQualityDefault
 	}
+	// the CLI's limits (--concurrency, --concurrency-pages, --retry), so a
+	// hand-edited value never reaches a download
+	o.Concurrency = savedCount("concurrency", o.Concurrency, 1, MaxChapterConcurrency, DefaultChapterConcurrency)
+	o.ConcurrencyPages = savedCount("concurrency-pages", o.ConcurrencyPages, 1, MaxPageConcurrency, DefaultPageConcurrency)
+	o.Retry = savedCount("retry", o.Retry, 0, MaxRetry, DefaultRetry)
 	applyOptions(s, o)
 
 	return nil
@@ -308,6 +383,10 @@ func loadPrefs(path string) PrefsDTO {
 		p.UILanguage = ""
 	}
 	p.SideWidth, p.LogHeight = paneSize(p.SideWidth), paneSize(p.LogHeight)
+	// a hand-edited file with both on opens on the Library, as the switch would have it
+	if p.StartOnLibrary {
+		p.SimpleStart = false
+	}
 
 	return p
 }
@@ -319,7 +398,7 @@ func saveOptions(path string, o OptionsDTO, p PrefsDTO) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(guiFile{OptionsDTO: o, PrefsDTO: p}, "", "  ")
+	data, err := json.MarshalIndent(guiFile{OptionsDTO: o, PrefsDTO: p, OptionsVersion: optionsVersion, SeriesFolderDefaultOn: true}, "", "  ")
 	if err != nil {
 		return err
 	}

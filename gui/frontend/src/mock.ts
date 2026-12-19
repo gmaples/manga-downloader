@@ -32,8 +32,9 @@
 // (with update) makes the update one-click and opens its prompt on load, &shot
 // uses production release versions and a macOS output path (for screenshots),
 // &nosimple turns the simpleStart pref off (an empty window opens on the full view),
+// &startlibrary turns the startOnLibrary pref on (a fresh launch opens on the Library),
 // and VITE_MOCK=1 at build time includes the mock in production builds (e.g.
-// for the screenshot capture build; set via Wails frontend env). ?lang=en|es|ca|ja|uk
+// for the screenshot build, which capture-all.sh makes). ?lang=en|es|ca|ja|uk
 // starts the window in that language, ?lang=system follows the browser's, and
 // without it the window is English, so screenshots and dev stay English. Under
 // multi the language filter shows that language and the list is in it, titled
@@ -51,6 +52,20 @@
 // Typed values match ignoring case, and take the spelling the series lists.
 // &locked lists every 50th chapter as locked: the list shows its lock
 // and never selects it, as the backend does.
+//
+// The library-* scenarios (data in mock-library.ts) open on the series screen: the
+// start view's Library button (#start-library), or the Library tab, shows them.
+// library-changed and library-broken show the file's strips; &yaml (with a library
+// scenario) opens the YAML drawer as soon as the Library tab is shown, and
+// ?open=<id,…> opens the own options of those series (library-options has them).
+// library-updating is an update part-way, which ticks unless &freeze holds it, and
+// library-finished one that ended; both open on the Library view. &tab=activity
+// opens its Activity tab. A series added by URL shows as checking for a moment (1.5 s),
+// then gets its title and count; a URL with "unknown" in it fails its lookup with
+// "site not recognised", and &freeze holds every lookup at checking. Add to library on a
+// loaded series takes its title, count, and language and scanlator, and refuses one the
+// library has in the same language. A language change on a series looks it up again, as
+// the backend does. The update's log is pushed with each run push (library-* scenarios).
 
 import type { Api, Unsubscribe } from './api';
 import { createT, LANGS, resolveLanguage, type Lang, type LangPref, type Vars } from './i18n';
@@ -61,6 +76,11 @@ import type {
   FilterChoice,
   HistoryItem,
   Job,
+  Library,
+  LibraryFiles,
+  LibraryKey,
+  LibraryRun,
+  LibraryState,
   LogLine,
   Message,
   Options,
@@ -70,10 +90,46 @@ import type {
   Summary,
   Update,
 } from './types';
+import { addLanguageOf } from './library';
 import { hostOf } from './run';
 import { groupChapters, groupParts, listedVolumes, parseVolumes, siteVolumes } from './volumes';
 import { OP_TITLES, OP_TITLES_JA } from './mock-onepiece';
 import { copySummary, MOCK_HISTORY, unfinishedOf, type MockGroup } from './mock-fork';
+import {
+  cancelRun,
+  endedResult,
+  isCancelled,
+  logOf,
+  midRun,
+  planRun,
+  runDTO,
+  RUN_TICK_MS,
+  tickRun,
+  type MockRow,
+  type MockRun,
+} from './mock-library-run';
+import {
+  addLoadedSeries,
+  addSeries,
+  clearDefaultOf,
+  clearOptionOf,
+  clearOptionsOf,
+  FILE,
+  finishProbe,
+  isLibraryScenario,
+  withTitleOf,
+  LIBRARY_SCENARIOS,
+  listedLanguageOf,
+  mockLibrary,
+  mockLibraryFiles,
+  mockLibraryKeys,
+  moveSeries,
+  Refusal,
+  removeSeries,
+  setDefaultOf,
+  setOptionOf,
+  setSeriesURL,
+} from './mock-library';
 
 const TEMPLATE_DEFAULT =
   '{{.Series}} {{.Number}} - {{.Title}}{{if .Group}} [{{.Group}}]{{end}}{{if gt .Version 1}} v{{.Version}}{{end}}';
@@ -116,6 +172,7 @@ const SCENARIOS = [
   'parts',
   'two-groups',
   'restored',
+  ...LIBRARY_SCENARIOS,
 ] as const;
 
 export type Scenario = (typeof SCENARIOS)[number];
@@ -154,6 +211,8 @@ export interface MockSetup {
   prompt: boolean;
   /** The simpleStart pref: an empty window opens on the simple view (off with &nosimple) */
   simpleStart: boolean;
+  /** The startOnLibrary pref: a fresh launch opens on the Library (on with &startlibrary) */
+  startOnLibrary: boolean;
   /** The window's language preference the mock starts with */
   uiLanguage: LangPref;
 }
@@ -205,24 +264,23 @@ const phaseOf = (m?: Message) => ({ status: m?.text ?? '', statusMsg: m });
 /** A failed job's reason, with its message */
 const failedWith = (m: Message) => ({ reason: m.text, reasonMsg: m });
 
-/** The line for a filter that was reset, as the backend words it */
-function fallbackLine(kind: 'language' | 'group', value: string, fallback: string): Message {
-  const args = { value, fallback };
-  if (kind === 'group') {
-    if (fallback === 'all') return msgOf('log.groupFallbackAll', args);
-    return fallback === '' ? msgOf('log.groupFallbackNone', args) : msgOf('log.groupFallbackValue', args);
-  }
-  if (fallback === 'all') return msgOf('log.languageFallbackAll', args);
-  return fallback === '' ? msgOf('log.languageFallbackNone', args) : msgOf('log.languageFallbackValue', args);
+/** The line for a filter that was reset, in English as the Go side writes it */
+function fallbackLine(kind: 'language' | 'group', value: string, fallback: string): string {
+  const subject = `${kind === 'group' ? 'scanlation group' : 'language'} "${value}" isn't in this series`;
+  if (fallback === 'all') return `${subject}, loading all of them instead`;
+  return fallback === '' ? `${subject}, loading no filter instead` : `${subject}, loading "${fallback}" instead`;
 }
+
+/** The chapter count in a log line, as the Go side words it */
+const chaptersText = (n: number) => (n === 1 ? '1 chapter' : `${n} chapters`);
 
 const MOCK_ALERT = msgOf('browser.alertNamed', { browser: 'Brave', host: 'check.example.com' });
 
 const REPO = 'https://github.com/elboletaire/manga-downloader';
 const RELEASE_VERSION_DEV = 'v1.12.0';
-const RELEASE_VERSION_SHOT = 'v26.0.0';
+const RELEASE_VERSION_SHOT = 'v27.0.0';
 const UPDATE_VERSION_DEV = 'v1.13.0';
-const UPDATE_VERSION_SHOT = 'v26.0.1';
+const UPDATE_VERSION_SHOT = 'v27.0.1';
 
 function siteFrom(search: string): MockSite {
   const value = new URLSearchParams(search).get('site');
@@ -241,6 +299,11 @@ function uiLanguageFrom(search: string): LangPref {
     return '';
   }
   return (LANGS as readonly string[]).includes(value ?? '') ? (value as LangPref) : 'en';
+}
+
+/** Marks the page in shot mode, where CSS hides every focus style (see styles.css) */
+export function markShot(setup: Pick<MockSetup, 'shot'>, root: { dataset: DOMStringMap }): void {
+  if (setup.shot) root.dataset.shot = '';
 }
 
 /** The mock's whole setup from the page's query string */
@@ -264,6 +327,7 @@ export function mockSetupFrom(search: string): MockSetup {
     epub: params.has('epub'),
     prompt: params.has('prompt'),
     simpleStart: !params.has('nosimple'),
+    startOnLibrary: params.has('startlibrary'),
     uiLanguage: uiLanguageFrom(search),
   };
 }
@@ -279,15 +343,17 @@ function defaultOptions(shot: boolean, epub: boolean): Options {
     packAs: 'chapters',
     language: '',
     scanlator: '',
-    convertImages: 'avif',
+    convertImages: 'avif,svg',
     jpegQuality: 90,
+    concurrency: 5,
+    concurrencyPages: 10,
+    retry: 3,
     compress: false,
     skipPages: '',
+    seriesFolder: true,
     skipExisting: false,
     filenameTemplate: TEMPLATE_DEFAULT,
     browserVisible: false,
-    seriesFolders: false,
-    guessLanguage: false,
     ageCheck: false,
     age: 18,
   };
@@ -438,6 +504,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     epub,
     prompt,
     simpleStart,
+    startOnLibrary,
     uiLanguage,
   } = {
     scenario: 'empty' as Scenario,
@@ -456,6 +523,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     epub: false,
     prompt: false,
     simpleStart: true,
+    startOnLibrary: false,
     uiLanguage: 'en' as LangPref,
     ...(typeof setup === 'string' ? { scenario: setup } : setup),
   };
@@ -464,7 +532,62 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
   const offers = offersFor(site, uiLang);
   const options = defaultOptions(shot, epub);
   // the app preferences, kept as the backend keeps them in gui.json
-  const prefs: Prefs = { uiLanguage, checkUpdates: true, simpleStart };
+  const prefs: Prefs = { uiLanguage, checkUpdates: true, simpleStart: simpleStart && !startOnLibrary, startOnLibrary };
+  // the library's file: a library scenario starts with one, the others with a first run's none
+  let lib: Library = isLibraryScenario(scenario) ? mockLibrary(scenario, LIBRARY_BASELINE) : emptyLibrary();
+  const libraryBus = new Bus<Library>();
+  // the library's update: planned by Update, ticked by a timer that &freeze holds
+  let libRun: MockRun | null = null;
+  let libTimer: ReturnType<typeof setInterval> | undefined;
+  const libRunBus = new Bus<LibraryRun>();
+  const libLogBus = new Bus<LogLine[]>();
+  const setLibrary = (next: Library) => {
+    lib = next;
+    libraryBus.emit(structuredClone(next));
+  };
+  // the first add to a file that doesn't exist yet names the app's download folder, as the backend's addEntry does
+  const nameFolder = (library: Library): Library =>
+    !library.exists && options.outputDir !== ''
+      ? setDefaultOf(library, 'output-dir', options.outputDir, LIBRARY_BASELINE)
+      : library;
+  // a series write: refused while the file can't be read, as the backend refuses it; the change is pushed at once
+  const changeLibrary = (change: (library: Library) => Library): Library => {
+    if (lib.error !== null) {
+      throw reject('errors.libraryUnreadable');
+    }
+    try {
+      setLibrary(change(lib));
+    } catch (e) {
+      if (e instanceof Refusal) {
+        throw reject(e.key, e.args);
+      }
+      throw e;
+    }
+    push();
+
+    return structuredClone(lib);
+  };
+  // a series added by URL is looked up in the background, as the backend does: it's checking until the lookup
+  // ends, which &freeze holds
+  const PROBE_MS = 1500;
+  const probeLater = (id: number, probed: string) => {
+    if (freeze) return;
+    setTimeout(() => {
+      if (lib.error !== null) return;
+      setLibrary(finishProbe(lib, id, probed));
+      const found = lib.entries.find((e) => e.id === id);
+      if (found !== undefined && found.title !== '') titles.set(found.url, { title: found.title, chapters: found.chapters });
+      push();
+    }, PROBE_MS);
+  };
+  // the title and count a URL was found with, so adding it again needs no lookup (the backend keys its cache by URL and language)
+  const titles = new Map<string, { title: string; chapters: number }>();
+  // the library after a write, with the lookup of the series with id started when it's being looked up
+  const probeIfChecking = (library: Library, id: number): Library => {
+    const entry = library.entries.find((e) => e.id === id);
+    if (entry?.probing) probeLater(entry.id, entry.url);
+    return library;
+  };
   let url = '';
   let loading = false;
   let loadError: Message | undefined;
@@ -500,8 +623,8 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
   const deleteBus = new Bus<DeleteProgress>();
 
   const selectionOf = () => [...selected].sort((a, b) => a - b);
-  const pushLog = (level: LogLine['level'], line: string | Message) => {
-    const entry: LogLine = typeof line === 'string' ? { level, text: line } : { level, text: line.text, msg: line };
+  const pushLog = (level: LogLine['level'], text: string) => {
+    const entry: LogLine = { level, text };
     log = [...log, entry].slice(-500);
     logBus.emit(log);
   };
@@ -669,11 +792,13 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       options.packAs === 'chapters' || options.packAs === 'parts' ? templateWarning(options.filenameTemplate) : '',
     // the mock has no series folders: the dock falls back to outputDir
     destination: '',
+    library: libraryStateOf(),
     // the wire omits uiLanguage when it follows the system, and a pane size
     // left at its default (0), as gui.json does
     prefs: {
       checkUpdates: prefs.checkUpdates,
       simpleStart: prefs.simpleStart,
+      startOnLibrary: prefs.startOnLibrary,
       ...(prefs.uiLanguage !== '' && { uiLanguage: prefs.uiLanguage }),
       ...(prefs.sideWidth ? { sideWidth: prefs.sideWidth } : {}),
       ...(prefs.logHeight ? { logHeight: prefs.logHeight } : {}),
@@ -752,6 +877,57 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     return g;
   };
 
+  // what the state's library part says of the update: whether one runs, and how the last one ended
+  const libraryRunning = () => libRun !== null && libRun.running;
+  const libraryStateOf = (): LibraryState => ({
+    count: lib.entries.length,
+    running: libraryRunning(),
+    failed: libRun === null ? 0 : runDTO(libRun).rows.filter((row) => row.state === 'failed').length,
+    finished: libRun !== null && !libRun.running,
+  });
+  // the Series screen and the options are refused while anything runs: the update's own refusal while it does
+  const busy = () => loading || libraryRunning();
+  const busyRefusal = () => reject(libraryRunning() ? 'errors.libraryUpdating' : 'errors.busy');
+
+  // a series that ended: the cache keeps its result and the time, but not for a cancelled series
+  const recordEnded = (row: MockRow) => {
+    if (isCancelled(row)) return;
+    const updated = new Date().toISOString();
+    setLibrary({ ...lib, entries: lib.entries.map((e) => (e.id === row.id ? { ...e, updated, last: endedResult(row) } : e)) });
+  };
+  // the run's push, as the backend sends it: the run itself, then the state (its library part)
+  const pushRun = () => {
+    if (libRun !== null) {
+      libRunBus.emit(runDTO(libRun));
+      libLogBus.emit(logOf(libRun));
+    }
+    push();
+  };
+  function tickLibrary(): void {
+    if (libRun === null) return;
+    tickRun(libRun, recordEnded);
+    if (!libRun.running) {
+      clearInterval(libTimer);
+      libTimer = undefined;
+    }
+    pushRun();
+  }
+  // a run ticks on its own; &freeze holds it where it is, for stable screenshots
+  const startRunTimer = () => {
+    if (!freeze) libTimer = setInterval(tickLibrary, RUN_TICK_MS);
+  };
+  // the scenes that open with an update: one part-way (library-updating), one ended (library-finished)
+  if (scenario === 'library-updating') {
+    libRun = midRun(lib.entries, lib.defaults.values.outputDir);
+    if (libRun !== null) startRunTimer();
+  } else if (scenario === 'library-finished') {
+    const ended = planRun(lib.entries, [], false, lib.defaults.values.outputDir);
+    if (ended !== null) {
+      while (ended.running) tickRun(ended, recordEnded);
+    }
+    libRun = ended;
+  }
+
   function finishLoad(): void {
     loading = false;
     loaded = true;
@@ -782,7 +958,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     volumesText = '';
     applied = { language: options.language, scanlator: options.scanlator };
     selected = new Set<number>();
-    pushLog('info', msgOf('log.loaded', { title, count: chapters.length }));
+    pushLog('info', `Loaded ${title}: ${chaptersText(chapters.length)}`);
     chaptersBus.emit(chapters);
     selectionBus.emit([]);
     push();
@@ -796,7 +972,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     chapters = [];
     selected = new Set<number>();
     loadError = msgOf('errors.loadChapters', { reason: 'unexpected status 403 Forbidden' });
-    pushLog('error', loadError);
+    pushLog('error', loadError.text);
     chaptersBus.emit([]);
     selectionBus.emit([]);
     push();
@@ -947,7 +1123,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
             },
           ];
         }
-        pushLog('error', msgOf('log.errorFetching', { label: labelOf(c), reason: LOCKED_REASON.text }));
+        pushLog('error', `error fetching ${labelOf(c)}: ${LOCKED_REASON.text}`);
         return true;
       }
       if (skip && g.jobs.filter((j) => !j.volume).length === 5) {
@@ -967,7 +1143,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
             volume: false,
           },
         ];
-        pushLog('warn', msgOf('log.skipping', { label: labelOf(c) }));
+        pushLog('warn', `skipping ${labelOf(c)}: every page is excluded by --skip-pages`);
         return true;
       }
       if (fetching) {
@@ -1020,7 +1196,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
           volume: false,
         },
       ];
-      pushLog('info', msgOf('log.exists', { name }));
+      pushLog('info', `skipping ${name}: it's already in the folder`);
       g.existing++;
     }
   }
@@ -1156,8 +1332,8 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     failLoad();
     log = [];
     pushLog('info', `Loading ${url}`);
-    if (loadError !== undefined) pushLog('error', loadError);
-  } else if (scenario !== 'empty') {
+    if (loadError !== undefined) pushLog('error', loadError.text);
+  } else if (scenario !== 'empty' && !isLibraryScenario(scenario)) {
     url = 'https://example.com/manga/one-piece';
     finishLoad();
     for (const c of [...chapters.slice(0, 12), ...chapters.slice(40, 52)]) {
@@ -1174,12 +1350,9 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     // A realistic site-check failure: selector timeout including the full series URL.
     // The URL is long enough to overflow the status bar without the CSS fix.
     if (!shot) {
-      pushLog(
-        'warn',
-        msgOf('log.siteCheck', {
-          reason: 'timed out waiting for "li.list-group-item, img.PB0mN" at https://example.com/manga/the-cartographer-of-lost-harbours-collected-edition',
-        }),
-      );
+      const reason =
+        'timed out waiting for "li.list-group-item, img.PB0mN" at https://example.com/manga/the-cartographer-of-lost-harbours-collected-edition';
+      pushLog('warn', `site check: ${reason}`);
     }
   }
   if (scenario === 'volumes' || scenario === 'volumes-running') {
@@ -1202,7 +1375,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
   }
   if (scenario === 'volumes-running') {
     const picked = chapters.filter((c) => selected.has(c.index));
-    pushLog('info', msgOf('log.downloading', { count: picked.length, title }));
+    pushLog('info', `Downloading ${chaptersText(picked.length)} of ${title}`);
     const g = newRun();
     beginRun(g, picked);
     for (let i = 0; i < 12 && step(g); i++) {
@@ -1215,7 +1388,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
   if (scenario === 'running' || scenario === 'cancelling' || scenario === 'bundle' || scenario === 'done') {
     options.packAs = scenario === 'bundle' ? 'bundle' : 'chapters';
     const picked = chapters.filter((c) => selected.has(c.index)).slice(0, 12);
-    pushLog('info', msgOf('log.downloading', { count: picked.length, title }));
+    pushLog('info', `Downloading ${chaptersText(picked.length)} of ${title}`);
     const g = newRun();
     beginRun(g, picked);
     if (exists && (scenario === 'running' || scenario === 'done')) {
@@ -1228,7 +1401,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     }
     if (scenario === 'cancelling') {
       g.cancelling = true;
-      pushLog('info', msgOf('log.cancelling'));
+      pushLog('info', 'Cancelling: chapters already downloading will finish, no new ones start');
     }
     if (scenario === 'done') {
       // a conversion warning on a chapter of the run (the second, 599 by default), one that is saved
@@ -1274,13 +1447,13 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     first.title = 'Vinland Saga';
     first.url = 'https://example.com/manga/vinland-saga';
     beginRun(first, chapters.filter((c) => !c.locked).slice(0, 6));
-    pushLog('info', msgOf('log.downloading', { count: 6, title: first.title }));
+    pushLog('info', en('log.downloading', { count: 6, title: first.title }));
     while (step(first)) {
       // advancing
     }
     finishRun(first);
     const picked = chapters.filter((c) => selected.has(c.index)).slice(0, 12);
-    pushLog('info', msgOf('log.downloading', { count: picked.length, title }));
+    pushLog('info', en('log.downloading', { count: picked.length, title }));
     const g = newRun();
     beginRun(g, picked);
     for (let i = 0; i < 14 && step(g); i++) {
@@ -1301,7 +1474,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     for (const g of picked) {
       g.cancelling = true;
     }
-    pushLog('info', msgOf('log.cancelling'));
+    pushLog('info', en('log.cancelling'));
     push();
   }
 
@@ -1311,8 +1484,8 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     if (trimmed === '') {
       throw reject('errors.enterURL');
     }
-    if (loading) {
-      throw reject('errors.busy');
+    if (busy()) {
+      throw busyRefusal();
     }
     url = trimmed;
     loadError = undefined;
@@ -1354,15 +1527,15 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       await startLoad(next);
     },
     async setOptionsAndLoad(next, target) {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       Object.assign(options, next);
       await startLoad(target);
     },
     async clear() {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       url = '';
       loaded = false;
@@ -1384,8 +1557,8 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       push();
     },
     async setSelected(index, on) {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       if (index < 0 || index >= chapters.length) {
         return;
@@ -1399,8 +1572,8 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       push();
     },
     async setSelectedMany(indices, on) {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       if (indices.some((index) => index < 0 || index >= chapters.length)) {
         throw reject('errors.chapterMissing', { index: indices.find((index) => index < 0 || index >= chapters.length) as number });
@@ -1418,27 +1591,29 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       push();
     },
     async setAll(on) {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       selected = new Set(on ? chapters.filter((c) => !c.locked).map((c) => c.index) : []);
       selectionBus.emit(selectionOf());
       push();
     },
     async selectRange(text) {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       const matched: number[] = [];
       for (const part of text
         .split(',')
         .map((p) => p.trim())
         .filter(Boolean)) {
-        const [a, b] = part.split('-').map(Number);
+        const [lo, rest] = part.split('-');
+        const a = Number(lo);
         if (Number.isNaN(a)) {
           throw `invalid range: ${part}`;
         }
-        const hi = b ?? a;
+        // an open end ("1000-") runs to the last chapter
+        const hi = rest === undefined ? a : rest.trim() === '' ? Infinity : Number(rest);
         for (const c of chapters) {
           if (c.number >= a && c.number <= hi && !c.locked) {
             matched.push(c.index);
@@ -1453,15 +1628,15 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       return matched.length;
     },
     async setOptions(next) {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       Object.assign(options, next);
       push();
     },
     async setVolumes(text) {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       try {
         parseVolumes(text);
@@ -1472,8 +1647,8 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       push();
     },
     async chooseFolder() {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       const picked = window.prompt('Output folder (mock dialog)', options.outputDir) ?? '';
       if (picked !== '') {
@@ -1493,8 +1668,8 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       return 'https://example.com/manga/one-piece';
     },
     async start() {
-      if (loading) {
-        throw reject('errors.busy');
+      if (busy()) {
+        throw busyRefusal();
       }
       if (!loaded) {
         throw reject('errors.loadFirst');
@@ -1522,7 +1697,7 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
         running.runChapters += fresh.length;
         running.runRows += fresh.length;
         started.set(url, new Set(selected));
-        pushLog('info', msgOf('log.queued', { count: fresh.length, title: running.title }));
+        pushLog('info', en('log.queued', { count: fresh.length, title: running.title }));
         push();
         return;
       }
@@ -1534,17 +1709,17 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       ) {
         throw reject('errors.noVolumes');
       }
-      pushLog('info', msgOf('log.downloading', { count: picked.length, title }));
+      pushLog('info', `Downloading ${chaptersText(picked.length)} of ${title}`);
       started.set(url, new Set(selected));
       // a download takes the place of the series' group of the last session
       runs = runs.filter((g) => !(g.restored && g.url === url));
       simulateRun(picked);
     },
     async update() {
-      pushLog('info', msgOf('log.downloadingUpdate', { version: UPDATE_VERSION_DEV }));
+      pushLog('info', `Downloading the update ${UPDATE_VERSION_DEV}…`);
       await new Promise((resolve) => setTimeout(resolve, 1500));
       const reason = 'the mock has no installer';
-      pushLog('error', msgOf('errors.updateDownload', { reason }));
+      pushLog('error', msgOf('errors.updateDownload', { reason }).text);
       throw reject('errors.updateDownload', { reason });
     },
     async showBrowser() {
@@ -1566,12 +1741,129 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       push();
     },
     async setSimpleStart(on) {
-      prefs.simpleStart = on;
+      prefs.simpleStart = on && !prefs.startOnLibrary;
       push();
     },
     async setPaneSizes(side, log) {
       prefs.sideWidth = side;
       prefs.logHeight = log;
+      push();
+    },
+    async library(): Promise<Library> {
+      return structuredClone(lib);
+    },
+    async libraryRun(): Promise<LibraryRun> {
+      if (libRun === null) {
+        return { running: false, cancelling: false, attended: false, done: 0, total: 0, fraction: 0, rows: [], summary: null };
+      }
+      return runDTO(libRun);
+    },
+    // like the backend's: refused while anything runs, and an update with no series to run is refused
+    async updateLibrary(ids: number[], attended: boolean) {
+      // the backend also waits for the Series screen's downloads to end
+      if (busy() || runs.some((g) => g.running)) throw busyRefusal();
+      if (lib.error !== null) throw reject('errors.libraryUnreadable');
+      let run: MockRun | null;
+      try {
+        run = planRun(lib.entries, ids, attended, lib.defaults.values.outputDir);
+      } catch (e) {
+        if (e instanceof Refusal) throw reject(e.key, e.args);
+        throw e;
+      }
+      if (run === null) throw reject('errors.libraryNothing');
+      libRun = run;
+      startRunTimer();
+      pushRun();
+    },
+    // the series in progress ends, and no series after it starts
+    async cancelLibrary() {
+      if (libRun === null || !libRun.running || libRun.cancelling) return;
+      cancelRun(libRun);
+      pushRun();
+    },
+    async libraryLog(): Promise<LogLine[]> {
+      return libRun === null ? [] : logOf(libRun);
+    },
+    async libraryKeys(): Promise<LibraryKey[]> {
+      return mockLibraryKeys(LIBRARY_BASELINE);
+    },
+    // a read sets the file's baseline again: the notice and the tags go
+    async reloadLibrary() {
+      // a reload forgets the lookups that failed, as the backend does; it doesn't look the series up again
+      setLibrary({
+        ...lib,
+        notice: null,
+        entries: lib.entries.map((e) => ({ ...e, fileTag: '', probeError: '', probeErrorMsg: undefined })),
+      });
+      return structuredClone(lib);
+    },
+    async checkLibrary() {
+      return structuredClone(lib);
+    },
+    async dismissLibraryNotice() {
+      setLibrary({ ...lib, notice: null, entries: lib.entries.map((e) => ({ ...e, fileTag: '' })) });
+    },
+    async openLibraryFile() {},
+    async openLibraryFolder() {},
+    async libraryFiles(id: number): Promise<LibraryFiles> {
+      return mockLibraryFiles(lib, id, Date.now());
+    },
+    async openLibrarySeriesFolder() {},
+    // the series writes change the mock's library, with the backend's refusals
+    async addLibraryEntry(url) {
+      const cached = titles.get(url.trim());
+      const library = changeLibrary((library) => {
+        const next = addSeries(nameFolder(library), url);
+        const id = next.entries[next.entries.length - 1].id;
+        return cached === undefined ? next : withTitleOf(next, id, cached);
+      });
+      return cached === undefined ? probeIfChecking(library, library.entries[library.entries.length - 1].id) : library;
+    },
+    async setLibraryEntryURL(id, url) {
+      const before = lib.entries.find((e) => e.id === id)?.url;
+      const library = changeLibrary((library) => setSeriesURL(library, id, url));
+      return library.entries.some((e) => e.id === id && e.url !== before) ? probeIfChecking(library, id) : library;
+    },
+    // the Series screen's add: the loaded series, with the listing's title and count, as the backend keeps them
+    async addLoadedToLibrary() {
+      if (!loaded || loading) throw reject('errors.loadFirst');
+      const listed = listedLanguageOf(chapters.map((c) => c.language));
+      const language = addLanguageOf(applied.language, listed, lib.defaults.values.language) ?? '';
+      const found = { title, chapters: chapters.length };
+      titles.set(url.trim(), found);
+      return changeLibrary((library) =>
+        addLoadedSeries(nameFolder(library), url, { ...found, language, scanlator: applied.scanlator }),
+      );
+    },
+    async removeLibraryEntry(id) {
+      return changeLibrary((library) => removeSeries(library, id));
+    },
+    async moveLibraryEntry(id, to) {
+      return changeLibrary((library) => moveSeries(library, id, to));
+    },
+    async setLibraryDefault(key, value) {
+      return changeLibrary((library) => setDefaultOf(library, key, value, LIBRARY_BASELINE));
+    },
+    async clearLibraryDefault(key) {
+      return changeLibrary((library) => clearDefaultOf(library, key, LIBRARY_BASELINE));
+    },
+    // a series' own options, as the backend writes them against the built-in values
+    async setLibraryOption(id, key, value) {
+      return probeIfChecking(changeLibrary((library) => setOptionOf(library, id, key, value, LIBRARY_BASELINE)), id);
+    },
+    async clearLibraryOption(id, key) {
+      return probeIfChecking(changeLibrary((library) => clearOptionOf(library, id, key)), id);
+    },
+    async clearLibraryOptions(id) {
+      return probeIfChecking(changeLibrary((library) => clearOptionsOf(library, id)), id);
+    },
+    // the mock's picker always answers with another folder, so the write is visible
+    async chooseLibraryFolder() {
+      return changeLibrary((library) => setDefaultOf(library, 'output-dir', '/Users/reader/Comics', LIBRARY_BASELINE));
+    },
+    async setStartOnLibrary(on) {
+      prefs.startOnLibrary = on;
+      if (on) prefs.simpleStart = false;
       push();
     },
     async cancel() {
@@ -1629,15 +1921,15 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
       if (info.permanent && !permanentOK) {
         throw reject('errors.deletePermanentNotConfirmed');
       }
-      pushLog('info', msgOf('log.deleting', { title: info.title, count: info.files, size: info.bytes, folder: info.dir }));
+      pushLog('info', en('log.deleting', { title: info.title, count: info.files, size: info.bytes, folder: info.dir }));
       // a batch of 100 every 150ms, as the backend's count moves
       for (let done = 0; done < info.files; ) {
         done = Math.min(info.files, done + 100);
         await new Promise((r) => setTimeout(r, 150));
         deleteBus.emit({ done, total: info.files, failed: 0 });
-        pushLog('info', msgOf('log.deleteMoved', { done, total: info.files }));
+        pushLog('info', en('log.deleteMoved', { done, total: info.files }));
       }
-      pushLog('info', msgOf('log.deletedSeries', { title: info.title, folder: info.dir, count: info.files, size: info.bytes }));
+      pushLog('info', en('log.deletedSeries', { title: info.title, folder: info.dir, count: info.files, size: info.bytes }));
     },
 
     // the mock's folders all have a Recycle Bin, so the dedupe never asks
@@ -1677,9 +1969,54 @@ export function createMockApi(setup: Scenario | Partial<MockSetup> = 'empty'): A
     onMarks: (cb) => marksBus.subscribe(cb),
     onLog: (cb) => logBus.subscribe(cb),
     onDeleteProgress: (cb) => deleteBus.subscribe(cb),
+    onLibrary: (cb) => libraryBus.subscribe(cb),
+    onLibraryRun: (cb) => libRunBus.subscribe(cb),
+    onLibraryLog: (cb) => libLogBus.subscribe(cb),
   };
 
   return api;
+}
+
+/**
+ * The settings a library file with no defaults runs with. It mirrors baselineDefaults in
+ * gui/library.go (the library's baseline, series folders on, and the flags' defaults), with
+ * the output folder empty until the file names one, and it's not the app's options.
+ */
+const LIBRARY_BASELINE: Options = {
+  outputDir: '',
+  format: 'cbz',
+  readingDirection: 'rtl',
+  packAs: 'chapters',
+  language: '',
+  scanlator: '',
+  convertImages: 'avif,svg',
+  jpegQuality: 90,
+  concurrency: 5,
+  concurrencyPages: 10,
+  retry: 1,
+  compress: false,
+  skipPages: '',
+  seriesFolder: true,
+  skipExisting: true,
+  filenameTemplate: TEMPLATE_DEFAULT,
+  browserVisible: false,
+  ageCheck: false,
+  age: 18,
+};
+
+/** The library a first run has: no file, no entries, the baseline's defaults */
+function emptyLibrary(): Library {
+  return {
+    path: FILE,
+    exists: false,
+    rev: '',
+    error: null,
+    notice: null,
+    defaults: { values: { ...LIBRARY_BASELINE }, volumes: '', own: [] },
+    outputDir: '',
+    entries: [],
+    text: '',
+  };
 }
 
 export { scenarioFrom };

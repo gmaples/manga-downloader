@@ -370,3 +370,13 @@ func firstRunOutputDir(app *App, prefsPath, dir string) error {
 
 	return app.SetOptions(o)
 }
+
+// windowError is a bound call's error as the page reads it: a message error's
+// Message JSON (marshalError), any other error its text
+func windowError(err error) string {
+	if raw := marshalError(err); raw != nil {
+		return string(raw)
+	}
+
+	return err.Error()
+}

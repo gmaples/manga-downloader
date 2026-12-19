@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,52 +52,6 @@ func TestRequestRetries5xx(t *testing.T) {
 	}
 	if n := atomic.LoadInt32(&calls); n != 3 {
 		t.Errorf("server saw %d calls, want 3", n)
-	}
-}
-
-func TestRequestRetries522(t *testing.T) {
-	shortenRetries(t)
-
-	var calls int32
-	// Cloudflare 522 on first attempt
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if atomic.AddInt32(&calls, 1) == 1 {
-			w.WriteHeader(522)
-			return
-		}
-		io.WriteString(w, "ok")
-	}))
-	defer srv.Close()
-
-	body, err := Get(RequestParams{URL: srv.URL})
-	if err != nil {
-		t.Fatalf("expected success after Cloudflare 522 retry, got %v", err)
-	}
-	body.Close()
-	if n := atomic.LoadInt32(&calls); n != 2 {
-		t.Errorf("server saw %d calls, want 2", n)
-	}
-}
-
-func TestRequestGivesUpAfterMaxAttempts(t *testing.T) {
-	shortenRetries(t)
-
-	var calls int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&calls, 1)
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	_, err := Get(RequestParams{URL: srv.URL})
-	if err == nil {
-		t.Fatal("expected an error when every attempt fails")
-	}
-	if !strings.Contains(err.Error(), "500") {
-		t.Errorf("error %q should mention the upstream status", err)
-	}
-	if n := atomic.LoadInt32(&calls); int(n) != maxAttempts {
-		t.Errorf("server saw %d calls, want %d", n, maxAttempts)
 	}
 }
 
@@ -160,21 +116,21 @@ func TestRequestDoesNotRetry404(t *testing.T) {
 	}
 }
 
-func TestRequestHonoursRetryAfterSeconds(t *testing.T) {
+// The in-request loop can't be cancelled, so it waits the server's Retry-After
+// clamped to retryMaxDelay.
+func TestRequestHonoursRetryAfterClamped(t *testing.T) {
 	shortenRetries(t)
+	retryMaxDelay = 300 * time.Millisecond
 
-	var calls int32
-	var sleepDuration time.Duration
-
-	// record actual sleep calls via the package var
-	origBase := retryBaseDelay
-	retryBaseDelay = time.Millisecond
-	defer func() { retryBaseDelay = origBase }()
-
+	var mu sync.Mutex
+	var hits []time.Time
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := atomic.AddInt32(&calls, 1)
-		if n == 1 {
-			w.Header().Set("Retry-After", "0") // 0s: succeed on next try
+		mu.Lock()
+		hits = append(hits, time.Now())
+		first := len(hits) == 1
+		mu.Unlock()
+		if first {
+			w.Header().Set("Retry-After", "60")
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
@@ -182,15 +138,23 @@ func TestRequestHonoursRetryAfterSeconds(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_ = sleepDuration // used implicitly via retryBaseDelay being set
-
 	body, err := Get(RequestParams{URL: srv.URL})
 	if err != nil {
-		t.Fatalf("expected success after 429 retry, got %v", err)
+		t.Fatalf("expected success after a 429, got %v", err)
 	}
 	body.Close()
-	if n := atomic.LoadInt32(&calls); n != 2 {
-		t.Errorf("server saw %d calls, want 2", n)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(hits) != 2 {
+		t.Fatalf("server saw %d calls, want 2", len(hits))
+	}
+	gap := hits[1].Sub(hits[0])
+	if gap < 250*time.Millisecond {
+		t.Errorf("retry came %v after the 429: Retry-After ignored", gap)
+	}
+	if gap > 5*time.Second {
+		t.Errorf("retry came %v after the 429: not clamped to retryMaxDelay", gap)
 	}
 }
 
@@ -313,6 +277,7 @@ func TestRequestPreservesSessionHeadersOnRetry(t *testing.T) {
 		io.WriteString(w, "ok")
 	}))
 	defer srv.Close()
+	forgetSessionCookies(t, srv, "sess")
 
 	// sessionCookies matches by hostname only (no port), so extract it
 	u, _ := url.Parse(srv.URL)
@@ -323,42 +288,186 @@ func TestRequestPreservesSessionHeadersOnRetry(t *testing.T) {
 	}
 	body.Close()
 
-	if lastUA == "" {
-		t.Error("User-Agent not sent on retry")
+	if lastUA != UserAgent {
+		t.Errorf("User-Agent on retry = %q, want %q", lastUA, UserAgent)
 	}
 	if !strings.Contains(lastCookie, "sess=abc") {
 		t.Errorf("Cookie on retry = %q, want it to contain sess=abc", lastCookie)
 	}
 }
 
-func TestRetryDelayBoundedAndGrows(t *testing.T) {
-	// delay must stay within [d, 1.5d] for the exponential step d, and
-	// never exceed retryMaxDelay + retryMaxDelay/2 (the jitter ceiling)
-	for attempt := 1; attempt <= 8; attempt++ {
-		d := retryDelay(attempt)
-		if d <= 0 {
-			t.Fatalf("attempt %d: non-positive delay %v", attempt, d)
+// forgetSessionCookies removes cookies a test left in the session, which every
+// httptest server (all on 127.0.0.1) shares
+func forgetSessionCookies(t *testing.T, srv *httptest.Server, names ...string) {
+	t.Helper()
+	u, _ := url.Parse(srv.URL)
+	t.Cleanup(func() {
+		session.Lock()
+		defer session.Unlock()
+		for _, name := range names {
+			delete(session.cookies[u.Hostname()], name)
 		}
-		if mx := retryMaxDelay + retryMaxDelay/2; d > mx {
-			t.Errorf("attempt %d: delay %v exceeds ceiling %v", attempt, d, mx)
+	})
+}
+
+func TestRequestKeepsCookiesSetByRedirect(t *testing.T) {
+	// a 307 to the same URL sets a cookie the redirected request must carry,
+	// as nyxscans' shield does; without it the server redirects forever
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie("redirect_test"); err == nil && c.Value == "ok" {
+			io.WriteString(w, "ok")
+			return
 		}
+		// other tests leave cookies in the shared session, so only this one's matters
+		if _, err := r.Cookie("redirect_test"); err == nil {
+			t.Error("first hop already carried redirect_test")
+		}
+		http.SetCookie(w, &http.Cookie{Name: "redirect_test", Value: "ok", Path: "/"})
+		http.Redirect(w, r, r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	forgetSessionCookies(t, srv, "redirect_test")
+
+	body, err := Get(RequestParams{URL: srv.URL})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	body.Close()
+}
+
+func TestRequestStoresRedirectCookiesUnderFinalHost(t *testing.T) {
+	// the origin 307s to a second host that sets a cookie; the cookie must be
+	// kept under that host, not the origin's, so a later request there sends it
+	const name = "final_host_test"
+	final := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/final" {
+			http.SetCookie(w, &http.Cookie{Name: name, Value: "ok", Path: "/"})
+			io.WriteString(w, "final")
+			return
+		}
+		if c, err := r.Cookie(name); err == nil && c.Value == "ok" {
+			io.WriteString(w, "carried")
+			return
+		}
+		io.WriteString(w, "missing")
+	}))
+	defer final.Close()
+	// localhost is a second hostname for the same listener (no dot, so a
+	// Domain attribute can't name it: the host is what matters here)
+	finalURL := strings.Replace(final.URL, "127.0.0.1", "localhost", 1)
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, finalURL+"/final", http.StatusTemporaryRedirect)
+	}))
+	defer origin.Close()
+	t.Cleanup(func() {
+		session.Lock()
+		defer session.Unlock()
+		delete(session.cookies["localhost"], name)
+	})
+
+	body, err := Get(RequestParams{URL: origin.URL})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	body.Close()
+
+	body, err = Get(RequestParams{URL: finalURL + "/check"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	defer body.Close()
+	got, _ := io.ReadAll(body)
+	if string(got) != "carried" {
+		t.Errorf("follow-up request to the final host = %q, want the redirect's cookie sent", got)
 	}
 }
 
-func TestRetryDelayGrows(t *testing.T) {
-	// earlier delays should be shorter than later ones (on average; jitter
-	// makes strict monotonicity unreliable, so just check medians via many samples)
-	const N = 100
-	var sum [4]int64
-	for i := 0; i < N; i++ {
-		for a := 1; a <= 4; a++ {
-			sum[a-1] += int64(retryDelay(a))
-		}
+func TestCollectCookiesIgnoresPublicSuffixDomain(t *testing.T) {
+	// a Domain without a dot would cover every host under it, so the cookie
+	// stays with the host that set it
+	const host, name = "suffix-test.com", "suffix_test"
+	t.Cleanup(func() {
+		session.Lock()
+		defer session.Unlock()
+		delete(session.cookies[host], name)
+	})
+
+	resp := &http.Response{Header: http.Header{"Set-Cookie": {name + "=1; Domain=com; Path=/"}}}
+	collectCookies(resp, host)
+
+	if got := SessionCookie(host, name); got != "1" {
+		t.Errorf("cookie for %s = %q, want 1", host, got)
 	}
-	for a := 1; a < 4; a++ {
-		if sum[a] <= sum[a-1] {
-			t.Errorf("attempt %d average delay (%v) not greater than attempt %d (%v)",
-				a+1, time.Duration(sum[a]/N), a, time.Duration(sum[a-1]/N))
+	if got := SessionCookie("other.com", name); got != "" {
+		t.Errorf("cookie leaked to other.com: %q", got)
+	}
+}
+
+func TestRequestRedirectKeepsExplicitCookie(t *testing.T) {
+	// the redirect sets explicit=from-server; the caller's own explicit=mine
+	// must still reach the redirected request, alone under that name
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := r.Cookie("redirect_test"); err == nil && c.Value == "ok" {
+			var explicit []string
+			for _, c := range r.Cookies() {
+				if c.Name == "explicit" {
+					explicit = append(explicit, c.Value)
+				}
+			}
+			if len(explicit) != 1 || explicit[0] != "mine" {
+				t.Errorf("explicit cookie on the redirected request = %q, want [mine]", explicit)
+			}
+			io.WriteString(w, "ok")
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "redirect_test", Value: "ok", Path: "/"})
+		http.SetCookie(w, &http.Cookie{Name: "explicit", Value: "from-server", Path: "/"})
+		http.Redirect(w, r, r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	forgetSessionCookies(t, srv, "redirect_test", "explicit")
+
+	body, err := Get(RequestParams{URL: srv.URL, Headers: map[string]string{"Cookie": "explicit=mine"}})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	body.Close()
+}
+
+func TestRequestStopsAfterMaxRedirects(t *testing.T) {
+	var calls int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		http.Redirect(w, r, r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+
+	_, err := Get(RequestParams{URL: srv.URL, DisableRetry: true})
+	if err == nil || !strings.Contains(err.Error(), "stopped after 10 redirects") {
+		t.Fatalf("error = %v, want it to stop after 10 redirects", err)
+	}
+	if n := atomic.LoadInt32(&calls); n != 10 {
+		t.Errorf("server saw %d calls, want 10 (the first request and 9 redirects)", n)
+	}
+}
+
+// TestRetryDelayWindow pins the literal windows, so a change to the policy's
+// vars shows up here rather than being recomputed from them.
+func TestRetryDelayWindow(t *testing.T) {
+	windows := [][2]time.Duration{
+		{500 * time.Millisecond, 750 * time.Millisecond}, // attempt 1
+		{time.Second, 1500 * time.Millisecond},
+		{2 * time.Second, 3 * time.Second},
+		{4 * time.Second, 6 * time.Second},
+		{8 * time.Second, 12 * time.Second}, // attempts 5 and up sit at the cap
+	}
+	for attempt := 1; attempt <= 8; attempt++ {
+		w := windows[min(attempt, len(windows))-1]
+		for range 50 {
+			if d := retryDelay(attempt); d < w[0] || d > w[1] {
+				t.Fatalf("attempt %d: delay %v outside [%v, %v]", attempt, d, w[0], w[1])
+			}
 		}
 	}
 }
@@ -433,33 +542,6 @@ func TestStatusErrorMessage(t *testing.T) {
 	}
 }
 
-// The in-request retry loop can't be cancelled, so it clamps a long
-// Retry-After to retryMaxDelay instead of sleeping for a minute
-func TestRequestClampsRetryAfter(t *testing.T) {
-	shortenRetries(t)
-
-	var calls int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if atomic.AddInt32(&calls, 1) == 1 {
-			w.Header().Set("Retry-After", "60")
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		io.WriteString(w, "ok")
-	}))
-	defer srv.Close()
-
-	start := time.Now()
-	body, err := Get(RequestParams{URL: srv.URL})
-	if err != nil {
-		t.Fatalf("expected success after a 429, got %v", err)
-	}
-	body.Close()
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Errorf("took %v, want the 60s Retry-After clamped to retryMaxDelay", elapsed)
-	}
-}
-
 // Documents and API responses keep the browser's document-first Accept; only
 // page images override it (RequestParams.Accept)
 func TestRequestDefaultAccept(t *testing.T) {
@@ -481,6 +563,29 @@ func TestRequestDefaultAccept(t *testing.T) {
 	}
 	if accept != ImageAccept {
 		t.Errorf("Accept = %q, want %q", accept, ImageAccept)
+	}
+}
+
+func TestRequestTextReportsTruncatedBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "10")
+		io.WriteString(w, "partial")
+	}))
+	defer srv.Close()
+
+	for _, tc := range []struct {
+		name string
+		read func(Params) (string, error)
+	}{
+		{"GetText", GetText},
+		{"PostText", PostText},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := tc.read(RequestParams{URL: srv.URL})
+			if !errors.Is(err, io.ErrUnexpectedEOF) {
+				t.Fatalf("got body %q and error %v, want unexpected EOF", body, err)
+			}
+		})
 	}
 }
 
@@ -578,5 +683,77 @@ func TestRequestSlowBodyNotTimedOut(t *testing.T) {
 	}
 	if want := strings.Repeat("chunk", 4); string(got) != want {
 		t.Errorf("body = %q, want %q", got, want)
+	}
+}
+
+// TestUserAgentIsChromeShaped guards the four-part Chrome version (see UserAgent).
+func TestUserAgentIsChromeShaped(t *testing.T) {
+	if !regexp.MustCompile(`Chrome/\d+\.0\.0\.0 Safari/537\.36$`).MatchString(UserAgent) {
+		t.Errorf("UserAgent = %q, want a four-part Chrome version", UserAgent)
+	}
+}
+
+func TestRequestSendsDefaultUserAgent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, r.UserAgent())
+	}))
+	defer srv.Close()
+
+	body, err := Get(RequestParams{URL: srv.URL})
+	if err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	defer body.Close()
+
+	got, _ := io.ReadAll(body)
+	if string(got) != UserAgent {
+		t.Errorf("User-Agent = %q, want %q", got, UserAgent)
+	}
+}
+
+func TestGetFinalReturnsRedirectedURL(t *testing.T) {
+	final := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "page")
+	}))
+	defer final.Close()
+	moved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, final.URL+"/new"+r.URL.Path, http.StatusMovedPermanently)
+	}))
+	defer moved.Close()
+
+	body, finalURL, err := GetFinal(RequestParams{URL: moved.URL + "/old"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	body.Close()
+	if want := final.URL + "/new/old"; finalURL != want {
+		t.Errorf("GetFinal() final URL = %q, want %q", finalURL, want)
+	}
+}
+
+// A 206 is accepted only as the answer to a Range the request sent
+func TestRequestPartialContentNeedsRange(t *testing.T) {
+	shortenRetries(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusPartialContent)
+		io.WriteString(w, "part")
+	}))
+	defer srv.Close()
+
+	body, err := Get(RequestParams{URL: srv.URL, Headers: map[string]string{"Range": "bytes=0-3"}})
+	if err != nil {
+		t.Fatalf("a 206 to a Range request failed: %v", err)
+	}
+	got, _ := io.ReadAll(body)
+	body.Close()
+	if string(got) != "part" {
+		t.Errorf("body = %q, want %q", got, "part")
+	}
+
+	_, err = Get(RequestParams{URL: srv.URL, DisableRetry: true})
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusPartialContent {
+		t.Errorf("a 206 without a Range gave %v, want a 206 StatusError", err)
 	}
 }

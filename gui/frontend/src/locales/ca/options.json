@@ -8,22 +8,13 @@
     "notSet": "Sense definir",
     "browse": "Examina…"
   },
-  "seriesFolders": {
+  "seriesFolder": {
     "label": "Carpetes per sèrie",
-    "hint": "Desa cada sèrie a la seva pròpia carpeta, amb el nom de la sèrie, dins de la carpeta de dalt. Si tornes a descarregar, es fa servir la mateixa carpeta."
-  },
-  "guessLanguage": {
-    "label": "Endevina l'idioma",
-    "hint": "Afegeix l'idioma al nom de la carpeta de la sèrie, com [en] o [ru], només quan se sap: l'idioma dels capítols, el filtre d'idioma (si el lloc ofereix idiomes), l'únic idioma del lloc, l'idioma que declara la pàgina del lloc (si el títol és escrit en el seu alfabet) o lletres pròpies d'un sol idioma (ucraïneses Ї Є Ґ, russes Ы Э Ъ, kana, hangul). Diversos idiomes són [mul]; si no, no s'hi afegeix res. Cal Carpetes per sèrie."
+    "hint": "Cada sèrie es desa en una carpeta amb el seu nom dins de la carpeta de sortida, sempre la mateixa."
   },
   "skipExisting": {
     "label": "Omet els fitxers existents",
     "hint": "Els fitxers que ja són a la carpeta no es tornen a descarregar. Si vols tornar a descarregar un fitxer malmès, esborra'l primer."
-  },
-  "age": {
-    "label": "Control d'edat",
-    "over": "Soc major de",
-    "hint": "No es carreguen els títols que un lloc classifica per sobre de la teva edat. Desactivat, es carreguen tots. Es comproven els llocs que publiquen una classificació; ara per ara, zenko.online i senkuro.com."
   },
   "format": {
     "label": "Format",
@@ -58,9 +49,10 @@
     "convert": "Converteix a JPEG",
     "avif": "AVIF",
     "webp": "WebP",
-    "convertHint": "La majoria de lectors electrònics no obren AVIF; WebP no és fiable en tinta electrònica.",
-    "avifEpub": "Sempre activat per a EPUB: els lectors no mostren AVIF.",
-    "convertPdf": "Sempre activat per a PDF: els PDF no admeten AVIF ni WebP.",
+    "svg": "SVG",
+    "convertHint": "La majoria de lectors electrònics no obren AVIF ni pàgines SVG; WebP no és fiable en tinta electrònica.",
+    "avifEpub": "Sempre activat per a EPUB: els lectors no mostren AVIF ni pàgines SVG.",
+    "convertPdf": "Sempre activat per a PDF: els PDF no admeten AVIF, WebP ni SVG.",
     "compress": {
       "label": "Comprimeix pàgines",
       "hint": "Desa les pàgines en JPEG si així ocupen menys. Les pàgines JPEG només es redueixen abaixant la qualitat JPEG (a Avançat)."
@@ -79,6 +71,23 @@
   "advanced": {
     "title": "Avançat"
   },
+  "concurrency": {
+    "chapters": {
+      "label": "Capítols alhora",
+      "hint": "De l'1 al 5: quants capítols es descarreguen alhora."
+    },
+    "pages": {
+      "label": "Pàgines alhora",
+      "hint": "De l'1 al 10: quantes pàgines d'un capítol es descarreguen alhora."
+    }
+  },
+  "retry": {
+    "label": "Reintents",
+    "hint": "Del 0 al 3: quantes vegades es torna a provar una pàgina que falla. Amb 0 no es reintenta."
+  },
+  "count": {
+    "invalid": "Escriu un nombre enter del {{min}} al {{max}}."
+  },
   "template": {
     "label": "Plantilla del nom del fitxer",
     "hint": "Fes servir <code>{{series}}</code>, <code>{{number}}</code>, <code>{{title}}</code>, <code>{{siteTitle}}</code>, <code>{{group}}</code>, <code>{{volume}}</code> i <code>{{version}}</code>; <code>{{padded}}</code> omple un número amb zeros. Si no la canvies, els volums es diuen <code>{{volumeName}}</code>, o <code>{{volumeGroupName}}</code> quan els seus capítols comparteixen grup.",
@@ -91,5 +100,10 @@
   },
   "folder": {
     "dialogTitle": "Tria la carpeta de sortida"
+  },
+  "age": {
+    "label": "Control d'edat",
+    "over": "Soc major de",
+    "hint": "No es carreguen els títols que un lloc classifica per sobre de la teva edat. Desactivat, es carreguen tots. Es comproven els llocs que publiquen una classificació; ara per ara, zenko.online i senkuro.com."
   }
 }

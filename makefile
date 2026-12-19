@@ -55,38 +55,43 @@ print-%: ; $(if $(filter undefined,$(origin $*)),$(error $* is not defined),$(in
 # the desktop app, deliberately not part of build: it needs the platform's
 # webview (WebKitGTK on Linux) and Node + pnpm for the frontend. It's written
 # next to the CLI, which is where `manga-downloader ui` looks for it.
-# GUI_TAGS and GUI_LDFLAGS are what the wails targets pass to `wails build`,
-# which adds the desktop,production tags (without them the app refuses to
-# start) and -s -w itself; plain go build gets them from GUI_GO_*. webkit2_41
-# is for current Linux distros; the other platforms ignore it.
-GUI_TAGS = $(BUILD_TAGS),webkit2_41
+# GUI_GO_TAGS and GUI_GO_LDFLAGS are what every go build below gets. production
+# builds the release app; without it Wails 3 builds its debug variant (devtools,
+# Reload, dev-server support). Linux uses gtk3 (WebKitGTK 4.1), as Wails 3 defaults to GTK4.
+GUI_TAGS = production,$(BUILD_TAGS)
+ifeq ($(shell uname -s),Linux)
+GUI_TAGS := $(GUI_TAGS),gtk3
+endif
 GUI_LDFLAGS = -X 'main.Version=$(VERSION)' -X 'main.Tag=$(TAG)'
-GUI_GO_TAGS = desktop,production,$(GUI_TAGS)
+GUI_GO_TAGS = $(GUI_TAGS)
 GUI_GO_LDFLAGS = -s -w $(GUI_LDFLAGS)
-# Wails' macOS frontend uses UTType but leaves linking UniformTypeIdentifiers
-# to `wails build`, so a plain go build has to ask for it.
+# the binary declares macOS 12, the oldest Wails 3 runs on, and links
+# UniformTypeIdentifiers, which Wails' macOS code needs
 ifeq ($(shell uname -s),Darwin)
-GUI_CGO = CGO_LDFLAGS="$(CGO_LDFLAGS) -framework UniformTypeIdentifiers"
+GUI_CGO = MACOSX_DEPLOYMENT_TARGET=12.0 \
+	CGO_CFLAGS="$(or $(CGO_CFLAGS),-O2 -g) -mmacosx-version-min=12.0" \
+	CGO_LDFLAGS="$(or $(CGO_LDFLAGS),-O2 -g) -mmacosx-version-min=12.0 -framework UniformTypeIdentifiers"
 endif
 
-# the wails CLI, which the release builds with: `make install/wails` installs
-# this version into GOBIN, and WAILS can point at another binary
-WAILS ?= wails
-WAILS_VERSION = v2.17.0
+# the wails3 CLI generates the bindings, the Windows resources and the NSIS
+# helper: `make install/wails3` installs WAILS_VERSION into GOBIN, and WAILS can
+# point at another binary
+WAILS ?= wails3
+WAILS_VERSION = v3.1.0
 # the arch of the windows and linux targets (the release builds amd64 and arm64)
 GOARCH ?= $(shell go env GOARCH)
 # X.Y.Z for the Windows version resource, the installer and the bundle's
-# Info.plist, which wails reads from gui/wails.json. Empty leaves it alone.
+# Info.plist. Empty builds 0.0.0, the version in gui/build/config.yml
 PRODUCT_VERSION ?=
-install/wails:
-	go install github.com/wailsapp/wails/v2/cmd/wails@$(WAILS_VERSION)
+GUI_VERSION = $(or $(PRODUCT_VERSION),0.0.0)
+# without cgo: the CLI's cgo build wants GTK4 headers the runners don't have
+install/wails3:
+	CGO_ENABLED=0 go install github.com/wailsapp/wails/v3/cmd/wails3@$(WAILS_VERSION)
 
-# wails reads only gui/wails.json, so PRODUCT_VERSION is written there for the
-# build, and a trap puts the file back on exit (Ctrl+C included)
-WAILS_BUILD = cd gui && bak=$$(mktemp) && cp wails.json "$$bak" && trap 'cp "$$bak" wails.json; rm -f "$$bak"' 0 && trap 'exit 130' INT TERM && { \
-	$(if $(PRODUCT_VERSION),sed 's/"productVersion": "0.0.0"/"productVersion": "$(PRODUCT_VERSION)"/' "$$bak" > wails.json &&) \
-	$(WAILS) build -platform $(WAILS_PLATFORM) -tags "$(GUI_TAGS)" -trimpath -skipbindings -m -nosyncgomod \
-	$(WAILS_FLAGS) -ldflags "$(GUI_LDFLAGS)"; }
+# the macOS icon bundle is built from appicon.png rather than committed; the
+# Windows icon is committed, so generation skips it (empty filename)
+gui/build/darwin/icons.icns: gui/build/appicon.png
+	cd gui && $(WAILS) generate icons -input build/appicon.png -windowsfilename "" -macfilename build/darwin/icons.icns
 
 # the frontend is embedded into the binary, so it has to exist before go builds
 build/gui/frontend:
@@ -96,23 +101,65 @@ build/gui: build/gui/frontend
 	cd gui && $(GUI_CGO) go build -trimpath -tags $(GUI_GO_TAGS) -ldflags="$(GUI_GO_LDFLAGS)" \
 		-o ../manga-downloader-gui .
 
-# the release's wails build (what release-gui.yaml runs), with the icon and
-# manifest embedded. Output: gui/build/bin/ (the -installer.exe with NSIS=1)
-# wails builds the frontend itself, as it does for the release
-build/gui/windows: WAILS_PLATFORM = windows/$(GOARCH)
-build/gui/windows: WAILS_FLAGS = $(if $(NSIS),-nsis)
-build/gui/windows:
-	$(WAILS_BUILD)
+# the Go bindings the frontend imports, committed in gui/frontend/bindings
+gui/bindings: build/gui/frontend
+	cd gui && $(WAILS) generate bindings -ts -i -f "-tags $(GUI_GO_TAGS)"
 
-# gui/build/bin/manga-downloader-gui (WebKitGTK headers needed, see above)
-build/gui/linux: WAILS_PLATFORM = linux/$(GOARCH)
-build/gui/linux:
-	$(WAILS_BUILD)
+# fails when the committed bindings are stale, or none are committed (a missing
+# folder must not pass vacuously)
+check/gui/bindings:
+	@git ls-files --error-unmatch -- gui/frontend/bindings >/dev/null 2>&1 || { \
+		echo "gui/frontend/bindings isn't committed: run make gui/bindings and commit it" >&2; exit 1; }
+	$(MAKE) gui/bindings
+	git diff --exit-code -- gui/frontend/bindings
+	@test -z "$$(git ls-files --others --exclude-standard -- gui/frontend/bindings)" || { \
+		echo "gui/frontend/bindings has new files: commit them" >&2; exit 1; }
 
-# gui/build/bin/Manga Downloader.app, universal (macOS only)
-build/gui/darwin: WAILS_PLATFORM = darwin/universal
-build/gui/darwin:
-	$(WAILS_BUILD)
+# the release's Windows build, GOARCH amd64 or arm64, without cgo. The icon,
+# manifest and version are a .syso that go build picks up from gui/, so the
+# trap removes it. NSIS=1 also makes build/bin/<name>-<arch>-installer.exe
+build/gui/windows: build/gui/frontend
+	cd gui && tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp" wails_windows_$(GOARCH).syso' EXIT && trap 'exit 130' INT TERM && \
+	sed 's/@VERSION@/$(GUI_VERSION)/g' build/windows/info.json > "$$tmp/info.json" && \
+	$(WAILS) generate syso -arch $(GOARCH) -icon build/windows/icon.ico \
+		-manifest build/windows/wails.exe.manifest -info "$$tmp/info.json" -out wails_windows_$(GOARCH).syso && \
+	mkdir -p build/bin && \
+	GOOS=windows CGO_ENABLED=0 GOARCH=$(GOARCH) go build -trimpath -tags $(GUI_GO_TAGS) \
+		-ldflags="$(GUI_GO_LDFLAGS) -H windowsgui" -o build/bin/manga-downloader-gui.exe .
+ifneq ($(NSIS),)
+	cd gui && tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && trap 'exit 130' INT TERM && \
+	$(WAILS) update build-assets -name manga-downloader-gui -dir "$$tmp" -config build/config.yml -silent && \
+	cp "$$tmp/windows/nsis/wails_tools.nsh" build/windows/installer/ && \
+	$(WAILS) generate webview2bootstrapper -dir build/windows/installer && \
+	cd build/windows/installer && makensis \
+		-DARG_WAILS_$(if $(filter amd64,$(GOARCH)),AMD64,ARM64)_BINARY=$(CURDIR)/gui/build/bin/manga-downloader-gui.exe \
+		-DINFO_PRODUCTVERSION=$(GUI_VERSION) project.nsi
+endif
+
+# gui/build/bin/manga-downloader-gui (cgo, so the WebKitGTK 4.1 headers are needed)
+build/gui/linux: build/gui/frontend
+	cd gui && mkdir -p build/bin && $(GUI_CGO) GOARCH=$(GOARCH) go build -trimpath -tags $(GUI_GO_TAGS) \
+		-ldflags="$(GUI_GO_LDFLAGS)" -o build/bin/manga-downloader-gui .
+
+# gui/build/bin/Manga Downloader.app, universal (macOS only): both arches are
+# built and lipo'd, and the bundle is assembled and ad-hoc signed by hand, as
+# v3's darwin Taskfile does. macos-sign.sh signs it again for the release
+build/gui/darwin: build/gui/frontend gui/build/darwin/icons.icns
+	cd gui && app="build/bin/Manga Downloader.app" && rm -rf "$$app" && \
+	mkdir -p build/bin "$$app/Contents/MacOS" "$$app/Contents/Resources" && \
+	for arch in amd64 arm64; do \
+		$(GUI_CGO) CGO_ENABLED=1 GOARCH=$$arch go build -trimpath -tags $(GUI_GO_TAGS) \
+			-ldflags="$(GUI_GO_LDFLAGS)" -o "build/bin/manga-downloader-gui-$$arch" . || exit 1; \
+	done && \
+	lipo -create -output "$$app/Contents/MacOS/manga-downloader-gui" \
+		build/bin/manga-downloader-gui-amd64 build/bin/manga-downloader-gui-arm64 && \
+	rm -f build/bin/manga-downloader-gui-amd64 build/bin/manga-downloader-gui-arm64 && \
+	cp build/darwin/Info.plist "$$app/Contents/" && \
+	cp build/darwin/icons.icns "$$app/Contents/Resources/" && \
+	{ [ -z "$(PRODUCT_VERSION)" ] || { \
+		plutil -replace CFBundleShortVersionString -string "$(PRODUCT_VERSION)" "$$app/Contents/Info.plist" && \
+		plutil -replace CFBundleVersion -string "$(PRODUCT_VERSION)" "$$app/Contents/Info.plist"; }; } && \
+	xattr -cr "$$app" && codesign --force --deep --sign - "$$app" && codesign --verify --deep --strict "$$app"
 
 test:
 ifdef RICHGO
@@ -121,11 +168,31 @@ else
 	go test ${GOTAGS} -v ./...
 endif
 
+# the root tests under the race detector, which is what test.yaml runs. -race
+# needs cgo, so it stays out of test, which make build depends on
+test/race:
+	go test $(GOTAGS) -race -v ./...
+
+# the browser lifecycle tests, which fail rather than skip without a browser. -count=1
+# because their result depends on the installed browser, which the test cache can't see
+test/browser:
+	log=$$(mktemp); MANGA_DOWNLOADER_BROWSER_TESTS=1 go test $(GOTAGS) -count=1 -v -run '^TestIntegration' ./browser/ > $$log; status=$$?; cat $$log; passed=$$(grep -c -- '--- PASS: TestIntegration' $$log || true); rm -f $$log; test $$status -eq 0 && test $$passed -ge 8 || { echo "test/browser: $$passed browser tests passed, want 8"; exit 1; }
+
+# gofmt over every tracked .go file, then vet of the root module for Linux and
+# Windows (the Windows-only files are compiled nowhere else until a release) and
+# the demo build. The GUI's vet is in test/gui
+vet:
+	unformatted=$$(gofmt -l $$(git ls-files '*.go')) || exit 1; test -z "$$unformatted" || { echo "$$unformatted"; exit 1; }
+	go vet $(GOTAGS) ./...
+	GOOS=windows go vet $(GOTAGS) ./...
+	go vet -tags $(BUILD_TAGS),demo ./demo/
+
 # gui/ is its own module, so ./... above never reaches it. The Go checks need
 # the frontend built (it's embedded) and the webview's headers, as build/gui does.
 # gui-test.yaml runs this target, so it's the whole GUI check, -race included
 test/gui: build/gui/frontend
 	cd gui && $(GUI_CGO) go vet -tags $(GUI_GO_TAGS) ./...
+	cd gui && GOOS=windows go vet -tags $(GUI_GO_TAGS) ./...
 	cd gui && $(GUI_CGO) go test -race -tags $(GUI_GO_TAGS) ./...
 	cd gui/frontend && pnpm test
 
@@ -146,13 +213,13 @@ check/website: install/website
 install/worker:
 	cd worker && pnpm install --frozen-lockfile
 
-# the update-check Worker's tests and typecheck, as worker-test.yaml runs them
+# the Workers' tests and typecheck (update check and language redirect), as worker-test.yaml runs them
 test/worker: install/worker
 	cd worker && pnpm test && pnpm typecheck
 
-# the Worker's deploy, run by worker-deploy.yaml after its tests (needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID)
+# both Workers' deploys, run by worker-deploy.yaml after its tests (needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID)
 deploy/worker: install/worker
-	cd worker && pnpm exec wrangler deploy
+	cd worker && pnpm exec wrangler deploy && pnpm exec wrangler deploy -c wrangler.lang.jsonc
 
 # the demo build's fake grabber is only built with the demo tag (see demo/README.md)
 test/demo:
@@ -181,7 +248,6 @@ grabber: \
 	grabber/apenasumafa \
 	grabber/apothecary \
 	grabber/aquamanga \
-	grabber/aquareader \
 	grabber/arbxcomix \
 	grabber/arhentai \
 	grabber/arlas \
@@ -191,6 +257,7 @@ grabber: \
 	grabber/aurorascans \
 	grabber/azorafly \
 	grabber/baozimh \
+	grabber/batcave \
 	grabber/berserkkmanga \
 	grabber/beyondtheataraxia \
 	grabber/bibibicomic \
@@ -198,7 +265,6 @@ grabber: \
 	grabber/bigsolo \
 	grabber/blackcloveronline \
 	grabber/bluelockmanga \
-	grabber/bluesolo \
 	grabber/bokunoheroacademia \
 	grabber/booklista \
 	grabber/boruto2bluevortex \
@@ -239,8 +305,8 @@ grabber: \
 	grabber/desirescans \
 	grabber/diamondfansub \
 	grabber/divascans \
+	grabber/doujindesu \
 	grabber/doujinxh \
-	grabber/dragonballmangaa \
 	grabber/dragonballsupermanga \
 	grabber/dragontranslation \
 	grabber/drakecomic \
@@ -250,11 +316,11 @@ grabber: \
 	grabber/fanfox \
 	grabber/fansubscat \
 	grabber/feelweb \
+	grabber/fireforce \
 	grabber/flamecomics \
 	grabber/fmteam \
 	grabber/frieren \
 	grabber/galaxscanlator \
-	grabber/garciamanga \
 	grabber/gcomi \
 	grabber/gakamangas \
 	grabber/gdscans \
@@ -280,7 +346,6 @@ grabber: \
 	grabber/hentaixyuri \
 	grabber/hhentai \
 	grabber/hijala \
-	grabber/hivetoons \
 	grabber/hniscantrad \
 	grabber/houseofotakusv2 \
 	grabber/hunlightcomics \
@@ -295,18 +360,17 @@ grabber: \
 	grabber/jellycomics \
 	grabber/jnbooks \
 	grabber/jestful \
+	grabber/jjmhw \
 	grabber/jojolands \
 	grabber/jujutsukaisenmanga \
 	grabber/jujutsukaisenonline \
 	grabber/kaijimanga \
-	grabber/kaijuno8chapters \
 	grabber/kaijunochapter \
 	grabber/kaliscan \
 	grabber/kamisama \
 	grabber/kansai \
 	grabber/kaynscan \
 	grabber/kazokuden \
-	grabber/kencomics \
 	grabber/keroscans \
 	grabber/kimicomi \
 	grabber/klikmanga \
@@ -314,6 +378,7 @@ grabber: \
 	grabber/kokomangas \
 	grabber/komikmanga \
 	grabber/ksgroupscans \
+	grabber/kumapoi \
 	grabber/kuragebunch \
 	grabber/lectordarkroomfansub \
 	grabber/lectorhadeslatamtoon \
@@ -327,6 +392,7 @@ grabber: \
 	grabber/luascans \
 	grabber/lunatoons \
 	grabber/lupiteam \
+	grabber/m440 \
 	grabber/magcomi \
 	grabber/magustoon \
 	grabber/mahoushoujobu \
@@ -349,8 +415,10 @@ grabber: \
 	grabber/mangaparktv \
 	grabber/mangareadersite \
 	grabber/mangashelf \
+	grabber/mangaskai \
 	grabber/mangatodayfun \
 	grabber/mangatop \
+	grabber/mangavault \
 	grabber/mangazegra \
 	grabber/manga18free \
 	grabber/mangaball \
@@ -364,6 +432,7 @@ grabber: \
 	grabber/mangaforfree \
 	grabber/mangaforfreenet \
 	grabber/mangafree \
+	grabber/mangago \
 	grabber/mangahere \
 	grabber/mangak \
 	grabber/mangalib \
@@ -389,6 +458,7 @@ grabber: \
 	grabber/manhwanex \
 	grabber/manhwareads \
 	grabber/manhwatop \
+	grabber/manhwaweb \
 	grabber/marmota \
 	grabber/mehentai \
 	grabber/mgeko \
@@ -416,6 +486,7 @@ grabber: \
 	grabber/onepunchmannmanga \
 	grabber/onlinechainsawmanmanga \
 	grabber/orchisasia \
+	grabber/oremanga \
 	grabber/orvmanhwa \
 	grabber/ourfeel \
 	grabber/paritehaber \
@@ -431,8 +502,8 @@ grabber: \
 	grabber/re-yume \
 	grabber/readhunters \
 	grabber/readkagura \
-	grabber/readspyxfamilymanga \
 	grabber/readmanga \
+	grabber/readspyxfamilymanga \
 	grabber/remanga \
 	grabber/resetscans \
 	grabber/rimacomiplus \
@@ -444,23 +515,26 @@ grabber: \
 	grabber/samuraij5z \
 	grabber/scaninmortal \
 	grabber/scanpinkrosa \
+	grabber/senkuro \
 	grabber/seraphicdeviltry \
+	grabber/shademanga \
 	grabber/shadowceviri \
 	grabber/shinobiscans \
 	grabber/shiyurasub \
 	grabber/shonenjumpplus \
+	grabber/siikomik \
 	grabber/snscoeurturkey \
 	grabber/solooscan \
 	grabber/spanishseraphicdeviltry \
 	grabber/spyxfamilymanga \
 	grabber/stonescape \
+	grabber/submanhwa \
 	grabber/sundaywebry \
 	grabber/taiyo \
 	grabber/takecomic \
 	grabber/tankouhentai \
 	grabber/tarotscans \
 	grabber/tcb \
-	grabber/templetoons \
 	grabber/thebeginningaftertheendmanga \
 	grabber/thebluelock \
 	grabber/thegirlfromrandomchatting \
@@ -487,8 +561,8 @@ grabber: \
 	grabber/webtoons \
 	grabber/witchtoons \
 	grabber/wolfscanbr \
+	grabber/xcomic \
 	grabber/xsanomanga \
-	grabber/yaoihub \
 	grabber/yaoiscan \
 	grabber/yokaiteam \
 	grabber/younganimal \
@@ -497,7 +571,7 @@ grabber: \
 	grabber/yurimoonsub \
 	grabber/yurionline \
 	grabber/yurionair \
-	grabber/senkuro \
+	grabber/zaimanhua \
 	grabber/zenko \
 	grabber/zinmanga \
 	grabber/html
@@ -546,30 +620,22 @@ grabber/mangagg:
 grabber/manganato:
 	go run . https://www.manganato.gg/manga/apotheosis 2
 
-# uses a real (headless) browser: the SPA signs every JSON API call with a
-# per-session, cloudflare-challenge-gated vrf token, so we render the pages,
-# let them make the signed calls and intercept the responses; images then
-# download over plain HTTP. No --browser-visible needed, so not in the
-# grabber/browser group, but kept out of the CI smoke rotation (SMOKE_EXCLUDE)
-# like every other browser grabber. Uses an old chapter (stable, not
-# premium-gated like newest).
-# The two runs cover both chapter-list pager shapes (#169): One Piece has the
-# windowed pager with "Next page" arrows; the second series is short enough
-# (3 pages) that the site renders numbered buttons only, and its chapter 1
-# lives on the last page — the run exits 1 unless every page was harvested.
-# The third run is a volume link (#465), which lists the title's volumes and
-# downloads one whole from the volume reader; --skip-pages keeps it to 20 of
-# its ~180 pages.
+# series list from the signed API (keys harvested once from a headless render);
+# the third run is a volume link with no range, which downloads that volume (#465),
+# --skip-pages keeping 20 of its pages
 grabber/mangafire:
 	go run . https://mangafire.to/title/dkw-one-piece 1050
 	go run . https://mangafire.to/title/9062q-itoko-no-onee-chan-ni-amaechau 1
-	go run . --skip-pages 21--1 https://mangafire.to/title/92kk8-naruto/volume/127605 1
+	go run . --skip-pages 21--1 https://mangafire.to/title/l33-narutoo/volume/4wygq
 
 grabber/fanfox:
 	go run . https://fanfox.net/manga/battle_through_the_heavens/ 520
 
 grabber/fansubscat:
 	go run . https://manga.fansubs.cat/jojo-s-bizarre-adventure-part-1-phantom-blood/jojo-s-en-catala 2
+
+grabber/mangago:
+	go run . https://www.mangago.me/read-manga/desire_me_if_you_can/ 29
 
 # an old chapter of a long series on purpose: the series page only embeds the
 # 50 newest chapters, so this exercises the full-list API fetch
@@ -597,20 +663,19 @@ grabber/manhwagalaxy:
 grabber/mgeko:
 	go run . https://www.mgeko.cc/manga/solo-leveling-mg1/ 198
 grabber/mangaball:
-	go run . https://mangaball.com/title-detail/baki-gaiden-shin-chiharu-6a5ffe5d90273b5b995225d2/ 1
+	go run . https://mangaball.net/title-detail/baki-gaiden-shin-chiharu-6a5ffe5d90273b5b995225d2/ 1
 grabber/mangadot:
 	go run . https://mangadot.net/manga/229 112
+# the site's JSON API; a mid-series chapter of a finished series
+grabber/manhwaweb:
+	go run . https://manhwaweb.com/manhwa/luckyguy_1686059297358 40
 grabber/mangalib:
 	go run . https://mangalib.me/ru/manga/206--one-piece 1188
-# ReadManga on the GroupLe platform, matched by its pages' markup: plain HTTP,
-# the chapter list in the series page, the images in the reader's rm_h.readerInit
-grabber/readmanga:
-	go run . https://a.zazaza.me/provojaiuchaia_v_poslednii_put_friren 1
-
-grabber/remanga:
-	go run . https://remanga.org/manga/murim-login_ 1
 grabber/mangadenizi:
 	go run . https://www.mangadenizi.net/manga/one-piece 1188
+
+grabber/m440:
+	go run . https://m440.in/manga/sakamoto-days 283
 
 # Manga Plus talks to the app API, which rate limits hard (see AGENTS.md).
 # Any chapter of this series is free; an old one keeps the target stable.
@@ -635,8 +700,6 @@ grabber/aurorascans:
 # deduped), so this target also exercises the 下一頁 part-following logic.
 grabber/baozimh:
 	go run . https://www.twmanga.com/comic/zhihuojintiandelunhuiqishi-leehyunminiankanara 100
-grabber/bluesolo:
-	go run . https://bluesolo.org/comics/frieren 147
 # single-manga WordPress site, rotating wN. subdomains; use a chapter slightly
 # behind the newest to keep the target stable as new chapters release
 grabber/chainsawman:
@@ -671,6 +734,11 @@ grabber/readjujutsukaisen:
 grabber/readkingdom:
 	go run . https://ww6.readkingdom.com/manga/kingdom-official-version 100
 
+# ReadManga on the GroupLe platform, matched by its pages' markup: plain HTTP,
+# the chapter list in the series page, the images in the reader's rm_h.readerInit
+grabber/readmanga:
+	go run . https://a.zazaza.me/provojaiuchaia_v_poslednii_put_friren 1
+
 grabber/readonepiece:
 	go run . https://ww13.readonepiece.com/manga/one-piece/ 1190
 
@@ -681,13 +749,27 @@ grabber/readsnk:
 	go run . https://ww12.readsnk.com/manga/shingeki-no-kyojin/ 139
 
 grabber/readsololeveling:
-	go run . https://ww4.readsololeveling.org/manga/solo-leveling-ragnarok/ 40
+	go run . https://ww5.readsololeveling.org/series/OnSYBIWKqQkHjInP8nUAwuy6/solo-leveling-ragnarok-novel 40
 
 grabber/scaninmortal:
 	go run . https://scan-inmortal.com/mg/en-kunlun-vive-un-dragon/ 18
 
 grabber/seinagiadulto:
 	go run . https://adulto.seinagi.org.es/series/petitx/ 4
+
+# its GraphQL api, the one its pages call: every chapter, 100 at a time (the
+# page shows the first 100 only), and the pages per chapter
+grabber/senkuro:
+	go run . https://senkuro.com/manga/spy-x-family 1
+
+# its open v2 api, no browser: the series page is served without a challenge,
+# the chapter list per branch, and the pages per chapter
+grabber/remanga:
+	go run . https://remanga.org/manga/murim-login_ 1
+
+# its JSON api, the one its React pages call: the whole chapter list in one call
+grabber/shademanga:
+	go run . https://www.shademanga.com/serie/96Gx3F 1
 
 grabber/tcb:
 	go run . https://lhtranslation.net/manga/gaikotsu-kishi-sama-tadaima-isekai-e-o-dekake-chuu/ 71
@@ -698,12 +780,10 @@ grabber/mangasushi:
 	go run . https://mangasushi.org/manga/lonely-attack-on-the-different-world/ 324
 # Madara under /read-N/ (not /manga/), matched by the generic Tcb grabber
 grabber/mangaowl:
-	go run . https://mangaowl.io/read-1/beyond-the-limit/ 1
+	go run . https://mangaowl.io/read-1/serpent-ancestor/ 100
 # more Madara sites, matched by the generic Tcb grabber (no code changes)
 grabber/mangaisekaithai:
 	go run . https://www.mangaisekaithai.net/manga/isekai-koushoku-musou-roku-isekai-tensei-no-chie-to-chikara-wo-tada-hitasura-xxxx-suru-tame-ni-tsukau/ 58.1
-grabber/garciamanga:
-	go run . https://garciamanga.com/manga/boruto-english/ 16
 grabber/spanishseraphicdeviltry:
 	go run . https://spanish.seraphic-deviltry.com/manga/by-my-side/ 1
 grabber/manhwaden:
@@ -737,7 +817,7 @@ grabber/anikiga:
 grabber/apollcomics:
 	go run . https://apollcomics.es/manga/las-manos-sanadoras-del-doctor/ 40-41
 grabber/fbsquadx:
-	go run . https://fbsquadx.com/manga/minmotion-syndrome/ 60-61
+	go run . https://squadxfbs.com/manga/minmotion-syndrome/ 60-61
 grabber/kombatch:
 	go run . https://kombatch.cc/manga/secret-class/ 318-319
 grabber/mundomanhwa:
@@ -758,7 +838,7 @@ grabber/tortugaceviri:
 # Its markup is a customized Madara theme, matched by the existing Tcb
 # grabber with zero new code.
 grabber/mangalivre:
-	go run . https://mangalivre.to/manga/chainsaw-man-pt-br/ 232
+	go run . https://mangalivre.to/manga/gachiakuta-ptbr/ 171
 # tritinia.org is a plain Madara wordpress site, already matched by the
 # generic Tcb grabber (no new code needed)
 grabber/tritinia:
@@ -787,9 +867,6 @@ grabber/blackcloveronline:
 grabber/chainsawmannmanga:
 	go run . https://chainsawmannmanga.com/chainsaw-man-manga-chapter-100/ 100
 
-grabber/dragonballmangaa:
-	go run . https://dragonballmangaa.com/category/all-chapters/ 10
-
 grabber/jujutsukaisenmanga:
 	go run . https://jujutsukaisenmanga.pro/jujutsu-kaisen-chapter-100/ 100
 
@@ -805,11 +882,11 @@ grabber/mangadelsiglotvmanga:
 grabber/re-yume:
 	go run . https://www.re-yume.my.id/2026/09/shangri-la-frontier-chapter-281.html 280-281
 
-# Madara wordpress site whose series URLs live under /gl/ instead of /manga/;
+# Madara wordpress site whose series URLs live under /comic/ instead of /manga/;
 # the generic Tcb grabber matches them through the same ajax/chapters endpoint.
 # Chapter 2 is not the newest (6 episodes), and it sits in the list-style reader.
 grabber/lilymanga:
-	go run . https://lilymanga.net/gl/a-love-hate-chord/ 2
+	go run . https://lilymanga.net/comic/a-love-hate-chord/ 2
 
 grabber/flamecomics:
 	go run . https://flamecomics.xyz/series/154 104
@@ -900,14 +977,19 @@ grabber/heavenmanga:
 grabber/weebcentral:
 	go run . https://weebcentral.com/series/01J76XYDXH7KT6AABVG3JAT3ZP/Shangri-La-Frontier 274
 
-# plain HTTP JSON API (/cdn/v1/series, /api/manga/chapter); the HTML is behind a
-# Cloudflare challenge, the API and CDN aren't. Pages are AES-CTR, decrypted locally
+# plain HTTP; the Next.js series page lists every release, and the old /title/ link
+# redirects to the series
 grabber/toonkotsu:
-	go run . https://toonkotsu.com/title/vuymw7-momogusa-san-ga-monogusa-sugiru 37
+	go run . https://toonkotsu.com/manga/wzgnh5s5k 37
+	go run . https://toonkotsu.com/title/vuymw7-momogusa-san-ga-monogusa-sugiru 38
 
 # plain HTTP only, the reader renders every page in the markup (no browser)
 grabber/leercapitulo:
 	go run . https://www.leercapitulo.co/manga/0cj9hhn6di/kingdom/ 883
+
+# plain HTTP; the series embeds the offset-paginated chapter-list endpoint
+grabber/submanhwa:
+	go run . https://submanhwa.com/serie/el-mesias-y-sus-seguidoras-sin-censura 1
 
 grabber/lelscans:
 	go run . https://lelscan.net/lecture-en-ligne-one-piece 1100
@@ -939,9 +1021,12 @@ grabber/danke:
 # recognised by its series API, not its domain
 grabber/hachirumi:
 	go run . https://hachirumi.com/read/manga/a-boy-and-his-crossdressing-older-brother/ 1
-# chapter pages are hosted on imgchest.com, not bigsolo.org itself
+# pages come from the site's /data/reader JSON, served from cdn.bigsolo.org
 grabber/bigsolo:
 	go run . https://bigsolo.org/manga/wind-breaker 222
+# needs the site's cookie + proof-of-work handshake (see grabber/batcave.go)
+grabber/batcave:
+	go run . https://batcave.biz/33758-batman-2025.html 1-2
 # every release (scanlation group) of chapter 1 is downloaded, one file each
 grabber/chikari:
 	go run . https://chikari.moe/series/absolute-regression 1
@@ -950,12 +1035,12 @@ grabber/fmteam:
 # each scan edition (scan, scan_special, ...) and language (vf, va) is its own URL;
 # specials go through the same JSON endpoint, 25.5 is a short 6-page special
 grabber/animesama:
-	go run . https://anime-sama.to/catalogue/chainsaw-man/scan/vf/ 100
-	go run . https://anime-sama.to/catalogue/chainsaw-man/scan_special/vf/ 25.5
+	go run . https://anime-sama.tv/catalogue/chainsaw-man/scan/vf/ 100
+	go run . https://anime-sama.tv/catalogue/chainsaw-man/scan_special/vf/ 25.5
 # note: the newest 1-2 chapters can be "early access" (locked behind coins),
 # pick a chapter a bit behind the tip if this starts 404ing on pages
 grabber/genztoon:
-	go run . https://genztoons.org/series/the-return-of-the-legendary-genius-ranker/ 33
+	go run . https://genztoons.net/the-return-of-the-legendary-genius-ranker 33
 # licensed comics over a JSON API; paid issues are listed as locked, so the target
 # uses a free series (10 is a short 13-page issue)
 grabber/globalcomix:
@@ -973,6 +1058,7 @@ grabber/kaynscan:
 # does the rest client-side), so the grabber reads the full list out of the
 # page's TanStack (seroval) data; use a chapter well behind that window so the
 # smoke run proves the embedded list is what's being read
+# opens a visible browser to pass Cloudflare, then reads over plain HTTP
 grabber/hivetoons:
 	go run . https://hivetoons.org/series/eleceed 200
 
@@ -1008,13 +1094,13 @@ grabber/magcomi:
 grabber/comicgardo:
 	go run . https://comic-gardo.com/episode/10044607041200756622 1
 grabber/comiczenon:
-	go run . https://comic-zenon.com/episode/12207421984318179863 698
+	go run . https://comic-zenon.com/episode/12207421984318179863 1
 grabber/comicaction:
 	go run . https://comic-action.com/episode/10044607041217599247 3
 grabber/comicborder:
 	go run . https://comicborder.com/episode/12207421984304147260 1
 grabber/comictrail:
-	go run . https://comic-trail.com/episode/12207421984031179174 45
+	go run . https://comic-trail.com/episode/13933686331767003152 1
 # KadoComi: a series URL, episode 1 is free
 grabber/comicwalker:
 	go run . https://comic-walker.com/detail/KC_000061_S 1
@@ -1061,7 +1147,7 @@ grabber/mangatimesquare:
 # uses a real (headless) browser: the site is behind a cloudflare challenge
 # that plain HTTP gets a 403 on; the series' payload is in the rendered page
 grabber/teamshadowi:
-	go run . https://www.team-shadowi.com/series/the-regressed-mercenary-has-a-plan 98
+	go run . https://www.teamshadowi.org/series/the-regressed-mercenary-has-a-plan 98
 grabber/taiyo:
 	go run . https://taiyo.moe/media/000bdf97-407f-4ca8-95a1-ee2a3114e73a 82
 grabber/stonescape:
@@ -1072,17 +1158,17 @@ grabber/resetscans:
 	go run . https://www.resetscans.net/en/manga/the-ultimate-of-all-ages.html 266-267
 grabber/pornhwareader:
 	go run . https://pornhwareader.com/series/345/perfect-half 100
-# uses a real (headless) browser: the chapter list/reader JSON API responses
+# uses a real browser window: the chapter list/reader JSON API responses
 # are AES-encrypted client-side and the reader lazily mounts pages on scroll;
-# no cloudflare here, no --browser-visible needed
+# its chapter API serves headless browsers a captcha, so it opens a visible window
 grabber/comix:
-	go run . https://comix.to/title/e1wlg-the-scandal-maker-has-returned 24
-# uses a real (headless) browser: the whole site sits behind a cloudflare
-# Turnstile challenge that plain HTTP is redirected to, and headless clears it
-# in a few seconds; the reader's page list is in the RSC payload, and the
-# images then download over plain HTTP. No --browser-visible needed.
+	go run . https://comix.li/title/e1wlg-the-scandal-maker-has-returned 24
+# plain HTTP: the series and reader answer a request with a browser's
+# navigation headers, and the page list is decoded from the RSC payload
+# (templecomic.go). A visible browser window is only the fallback, for when
+# its cloudflare Turnstile challenge comes back. The images are plain HTTP.
 grabber/templetoons:
-	go run . https://templetoons.com/comic/bl-antidote 88
+	go run . https://templecomic.com/comic/bl-antidote 88
 # reader route 403s cloudflare on direct navigation, but not through the
 # app's own client-side (SPA) routing, which is what the grabber uses; no
 # --browser-visible needed, the challenge is never actually triggered
@@ -1092,6 +1178,14 @@ grabber/mkissa:
 # bestChallenge/challenge titles use the same API; 183559 is a free series
 grabber/naver:
 	go run . 'https://comic.naver.com/webtoon/list?titleId=183559' 2-3
+grabber/oremanga:
+	go run . https://www.oremanga.net/manga/blue-lock 367
+grabber/siikomik:
+	go run . https://siikomik.com/komik/reverse-try/ 1
+
+grabber/xcomic:
+	go run . https://xcomic.me/source/m7jej8 150
+	go run . https://xcomic.me/chapter/blrd367
 
 # sites needing a real browser: not part of the `grabber` target since they
 # open a Chrome window and may require solving an interactive challenge
@@ -1102,20 +1196,28 @@ grabber/browser: \
 	grabber/celestialmoonscan \
 	grabber/dragontea \
 	grabber/gaiatoon \
+	grabber/hivetoons \
 	grabber/japscan \
 	grabber/joilmang \
 	grabber/kappabeast \
+	grabber/kencomics \
+	grabber/lectorxd \
 	grabber/linkmanga \
 	grabber/mangakakalot \
 	grabber/mangamoins \
 	grabber/manhuatop \
 	grabber/manhuaus \
+	grabber/manhwadesu \
+	grabber/manhwaread \
+	grabber/myreadingmanga \
 	grabber/natomanga \
 	grabber/paradisebl \
 	grabber/ravenscans \
+	grabber/readcomicsonline \
 	grabber/setsuscans \
 	grabber/sushiscan \
 	grabber/teamshadowi \
+	grabber/templetoons \
 	grabber/toongod \
 	grabber/toonily \
 	grabber/toonx \
@@ -1140,6 +1242,20 @@ grabber/toonx:
 grabber/mangamoins:
 	go run . https://mangamoins.com/manga/one_piece 1150
 	go run . https://mangamoins.com/scan/OP01 1
+
+# uses a real (visible) browser: headless never passes the Cloudflare check. The chapter
+# list comes from the ChapterList island's props (the DOM pages it 20 at a time), readers
+# over plain HTTP with the browser's clearance; the second run is a group release's link
+grabber/lectorxd:
+	go run . https://lectorxd.com/manhwa/overgeared 340
+	go run . 'https://lectorxd.com/manhwa/oda-de-los-valientes/leer/18?g=112'
+	go run . https://lectorxd.com/manga/junket-bank 50
+	go run . https://lectorxd.com/one_shot/gokurakugai-sanbandoori-no-ken 1
+
+# uses a real (visible) browser for the Cloudflare check, then reads the gallery pages over
+# plain HTTP; chapter 2 is the "Chapter 2" marker of the post
+grabber/myreadingmanga:
+	go run . https://myreadingmanga.info/sanshou-uo-kimi-ga-iu-ni-wa-inu-no-koi-eng/ 2
 
 # uses a real (visible) browser: the Cloudflare challenge never passes headless
 grabber/vermanhwa:
@@ -1175,6 +1291,10 @@ grabber/natomanga:
 grabber/manhuaus:
 	go run . --browser-visible https://manhuaus.com/manga/solo-leveling-ragnarok/ 68
 
+# uses a real (visible) browser: Cloudflare's managed challenge never passes headless
+grabber/manhwaread:
+	go run . https://manhwaread.com/manhwa/on-a-leash/ 1
+
 grabber/manhuatop:
 	go run . --browser-visible https://manhuatop.org/manhua/infinite-evolution-starting-from-zero/ 1-2
 grabber/setsuscans:
@@ -1196,12 +1316,13 @@ grabber/turkcemanga:
 grabber/yurionair:
 	go run . https://yurionair.top/manga/adachi-to-shimamura/ 46
 
-# chapters and pages from its GraphQL api, all chapters in pages of 100
-grabber/senkuro:
-	go run . https://senkuro.com/manga/spy-x-family 64.5
+grabber/zaimanhua:
+	go run . https://manhua.zaimanhua.com/details/81759 1
 
+# its open api (the one the site's own reader uses): title, flat chapter list, pages
 grabber/zenko:
 	go run . https://zenko.online/titles/1225 1
+
 # plain HTTP, chapters from a paginated JSON api, images in data-src
 grabber/zinmanga:
 	go run . https://www.zinmanga.net/manga/academy-idolmaster-gold-rush 12
@@ -1233,8 +1354,6 @@ grabber/smuglo:
 	go run . https://manga.smuglo.li/series/aikatsu-secret-story/ 4
 
 # Madara sites matched by the generic Tcb grabber (same ajax/chapters endpoint)
-grabber/aquareader:
-	go run . https://aquareader.org/manga/reality-quest/reality-quest/ 227
 grabber/lovesjane:
 	go run . https://lovesjane.site/manga/confession-agent/ 31
 grabber/manhwa68:
@@ -1273,7 +1392,7 @@ grabber/scanpinkrosa:
 grabber/keroscans:
 	go run . https://keroscans.net/series/comic/my-beloved-daughter-is-a-villainess 10
 grabber/kencomics:
-	go run . https://kencomics.com/series/till-i-send-you-to-hell 65
+	go run . https://kencomics.com/manga/till-i-send-you-to-hell 65
 grabber/toongodcc:
 	go run . https://toongod.cc/webtoon/yuan-zun/ 5
 grabber/hentai20lol:
@@ -1304,7 +1423,7 @@ grabber/doujinmoon:
 grabber/finmanga:
 	go run . https://www.fin-manga.com/vengeance-named-love-%e0%b8%95%e0%b8%ad%e0%b8%99%e0%b8%97%e0%b8%b5%e0%b9%88-91/ 91
 grabber/gomanga:
-	go run . https://www.go-manga.com/absolute-sword-sense-%e0%b8%95%e0%b8%ad%e0%b8%99%e0%b8%97%e0%b8%b5%e0%b9%88-205/ 205
+	go run . https://www.go-mangax.com/absolute-sword-sense-%e0%b8%95%e0%b8%ad%e0%b8%99%e0%b8%97%e0%b8%b5%e0%b9%88-205/ 205
 grabber/manganeko:
 	go run . https://manga-neko.com/a-rank-party-wo-ridatsu-shita-ore-wa-moto-oshiego-tachi-to-meikyuu-shinbu-wo-mezasu-%e0%b8%95%e0%b8%ad%e0%b8%99%e0%b8%97%e0%b8%b5%e0%b9%88-156/ 156
 grabber/zenithscans:
@@ -1333,7 +1452,6 @@ grabber/html: \
 	grabber/asterscans \
 	grabber/asura \
 	grabber/athreascans \
-	grabber/auntmanhwa \
 	grabber/bacakomik \
 	grabber/bananascans \
 	grabber/blmangafree \
@@ -1398,7 +1516,6 @@ grabber/html: \
 	grabber/komiku \
 	grabber/komikzona \
 	grabber/gourmetsupremacy \
-	grabber/kumapoi \
 	grabber/lagoonscans \
 	grabber/lavascans \
 	grabber/lectortaurus \
@@ -1428,15 +1545,14 @@ grabber/html: \
 	grabber/mangalami \
 	grabber/mangamaniacs \
 	grabber/manganeko \
+	grabber/mangaoni \
 	grabber/mangapill \
 	grabber/mangaread \
 	grabber/mangareadz \
-	grabber/mangasorigines \
 	grabber/mangastep \
 	grabber/mangasusuku \
 	grabber/mangatellers \
 	grabber/mangatrend \
-	grabber/mangavault \
 	grabber/mangaworld \
 	grabber/mangawow \
 	grabber/mangazin \
@@ -1450,7 +1566,6 @@ grabber/html: \
 	grabber/manhwabreakup \
 	grabber/manhwabuddy \
 	grabber/manhwaddict \
-	grabber/manhwadesu \
 	grabber/manhwagalaxy \
 	grabber/manhwahub \
 	grabber/manhwalist \
@@ -1469,7 +1584,6 @@ grabber/html: \
 	grabber/nekoproject \
 	grabber/ngomik \
 	grabber/nifteam \
-	grabber/nirvanamanga \
 	grabber/nocfsb \
 	grabber/nonafansub \
 	grabber/noranofansub \
@@ -1480,7 +1594,6 @@ grabber/html: \
 	grabber/nyanukafe \
 	grabber/nyraxmanga \
 	grabber/onma \
-	grabber/oremanga \
 	grabber/orionscans \
 	grabber/pornhwaz \
 	grabber/pzykosis \
@@ -1519,7 +1632,6 @@ grabber/html: \
 	grabber/sektedoujin \
 	grabber/sereinscan \
 	grabber/shijiescans \
-	grabber/siikomik \
 	grabber/silentquill \
 	grabber/singmanga \
 	grabber/slowmanga \
@@ -1548,10 +1660,12 @@ grabber/html: \
 	grabber/uzaymanga \
 	grabber/violetmanga \
 	grabber/visorotaku \
+	grabber/webtoonoku \
 	grabber/writerscans \
 	grabber/sodsaime \
 	grabber/yakshacomics \
 	grabber/yaoiflix \
+	grabber/yaoihub \
 	grabber/yaoiscanme \
 	grabber/zenithscans \
 	grabber/zonatmo
@@ -1623,6 +1737,9 @@ grabber/manhwaonline:
 grabber/zonatmo:
 	go run . https://zonatmo.org/library/manga/31322/one-piece 1188
 
+grabber/mangaoni:
+	go run . https://manga-oni.com/manga/tokyo-ghoul/ 1
+
 grabber/mangapill:
 	go run . https://mangapill.com/manga/2/one-piece 1188
 
@@ -1634,14 +1751,18 @@ grabber/mangakatana:
 # uses a real (visible) browser: the Cloudflare challenge never passes headless
 grabber/ravenscans:
 	go run . --browser-visible https://ravenscans.org/manga/click-me-all-over/ 75
+# uses a real (visible) browser: every page sits behind a Cloudflare challenge;
+# the pages download over plain HTTP without a Referer (the CDN 403s one)
+grabber/readcomicsonline:
+	go run . https://readcomicsonline.ru/comic/the-amazing-spiderman-2025 1
 grabber/rawkuma:
 	go run . https://rawkuma.net/manga/jujutsu-kaisen/ 271
 grabber/dynastyscans:
 	go run . https://dynasty-scans.com/series/please_bully_me_miss_villainess 162
 grabber/mangaread:
 	go run . https://www.mangaread.org/manga/one-piece/ 1188
-grabber/mangasorigines:
-	go run . https://mangas-origines.fr/oeuvre/girl-crush/ 30-31
+grabber/mangaskai:
+	go run . https://mangaskai.com/manga/girl-crush/ 30-31
 # its image CDN caches random origin 404s, so pages opt into the cache-busting retry
 grabber/mangazin:
 	go run . https://mangazin.org/manga/the-cold-blooded-warrior/ 75-76
@@ -1672,7 +1793,7 @@ grabber/madaradex:
 grabber/madarascans:
 	go run . https://madarascans.net/series/my-disciples-are-all-big-villains/ 481
 grabber/maid:
-	go run . https://www.maid.my.id/manga/watashi-no-oshi-wa-akuyaku-reijou/ 50
+	go run . https://www.maid.my.id/manga/watashi-no-oshi-wa-akuyaku-reijou/ 63
 grabber/mangaberri:
 	go run . https://mangaberri.com/title/dai-dark 37
 grabber/kingofshojo:
@@ -1683,6 +1804,7 @@ grabber/komikmanga:
 	go run . https://komikmanga.com/manga/Unrivaled-Spear-Demon 55
 grabber/komikstation:
 	go run . https://komikstation.org/manga/boukun-wo-teki-ni-mawashita-akujo-desu-ga-bankaisa-sete-itadakimasu/ 10
+# the shield is solved in Go, so no browser: the series and the reader come over HTTP
 grabber/mangavault:
 	go run . https://mangavault.lat/manga/control-mental-f7d784 20
 grabber/mangaworld:
@@ -1711,14 +1833,14 @@ grabber/anzmanga25:
 	go run . https://www.anzmanga25.com/manga/1cfg7v-kagurabachi 100
 grabber/onma:
 	go run . https://onma.me/manga/black-clover 300
-grabber/oremanga:
-	go run . https://www.oremanga.net/series/blue-lock/ 300
 grabber/thunderscans:
 	go run . https://en-thunderscans.com/comics/full-time-awakening/ 108
 # a free, early episode (episode_no 2 is Season 1 Ep. 1, 52 pages); the
 # list is paginated, so this also walks the whole episode list
 grabber/webtoons:
 	go run . 'https://www.webtoons.com/en/fantasy/tower-of-god/list?title_no=95' 2
+grabber/webtoonoku:
+	go run . https://webtoonoku.org/manhwa/martial-peak/ 1
 # former diamondfansub.com (which redirects here): Madara under /seri/, matched by
 # the generic Tcb grabber
 grabber/webtoonia:
@@ -1779,7 +1901,7 @@ grabber/comicroombase:
 grabber/comirela:
 	go run . https://comirela.com/series/0cafb95cfbd4e 1
 grabber/cucumbermanga:
-	go run . https://cucumbermanga.com/manga/dog-and-bird-cucumber/ 49
+	go run . https://cucumbermanga.com/manga/temporarily-fostering-a-melon/ 5
 grabber/divascans:
 	go run . https://divascans.org/series/comic/a-naughty-girl 29
 grabber/dragontranslation:
@@ -1845,7 +1967,7 @@ grabber/mangabu:
 grabber/mangaforfree:
 	go run . https://mangaforfree.com/manga/soeun/ 64
 grabber/mangaforfreenet:
-	go run . https://mangaforfree.net/manga/secret-class-a18/ 187
+	go run . https://mangaforfree.net/manga/secret-class-41/ 187
 grabber/mangafree:
 	go run . https://mangafree.info/manga/tears-on-a-withered-flower/ 67
 grabber/mangalt:
@@ -1859,7 +1981,7 @@ grabber/manhuanext:
 grabber/manhwaonlinees:
 	go run . https://manhwa-online.com/manga/dear-00-4/ 16
 grabber/manhwaclub:
-	go run . https://manhwaclub.net/manga/soeun-04/ 76
+	go run . https://manhwaclub.net/manga/soeun/ 76
 grabber/manhwanex:
 	go run . https://manhwanex.com/manga/top-tier-providence-secretly-cultivate-for-a-thousand-years/ 278
 grabber/manhwareads:
@@ -1882,14 +2004,16 @@ grabber/nyxscans:
 	go run . https://nyxscans.com/series/the-princess-kidnapped-to-a-land-without-women 11
 grabber/octopusmanga:
 	go run . https://octopusmanga.com/manga/jinx-uncensor-38d2ed-octou/ 61.5
+grabber/jjmhw:
+	go run . https://jjmhw.cc/book/1070 1
 # uses a real (visible) browser: the cloudflare challenge never passes headless;
 # the reader's images download over plain HTTP afterwards
 grabber/paradisebl:
 	go run . --browser-visible https://paradise-bl.com/manga/under-the-green-light/ 39
-# uses a real (visible) browser: Vercel's Security Checkpoint answers plain
-# HTTP with a 429; the reader's images download over plain HTTP afterwards
+# rendered in Chrome: Vercel's Security Checkpoint answers plain HTTP with a
+# 429 challenge; the reader's images download over plain HTTP afterwards
 grabber/joilmang:
-	go run . --browser-visible https://joilmang.com/manga/pererozhdenie-dyadi 80
+	go run . https://joilmang.com/manga/pererozhdenie-dyadi 80
 grabber/piacomic:
 	go run . https://piacomic.jp/series/029fcd22bc9fd 1
 grabber/rawdex:
@@ -1909,11 +2033,11 @@ grabber/topcomicporno:
 grabber/trmangaoku:
 	go run . https://trmangaoku.com/manga/takimyildizlari-benim-ogrencilerimdi/ 36
 grabber/truyentranhdammyy:
-	go run . https://truyentranhdammyy.site/manga/yeu-mot-ke-ngoc/ 83
+	go run . https://truyentranhdammy.site/manga/cap-tren-co-muu-do-lam-loan-voi-toi/ 19
 grabber/valirscans:
 	go run . https://valirscans.org/series/comic/i-saved-my-favorite-from-exile-but-now-i-cant-escape-his-love 8
 grabber/yaoihub:
-	go run . https://yaoihub.org/manga/my-sadistic-master/ 48
+	go run . https://yaoihub.io/read/my-sadistic-master-official 45
 grabber/youngchampion:
 	go run . https://youngchampion.jp/series/0cdd7013b23d7 1
 grabber/yurionline:
@@ -2002,8 +2126,9 @@ grabber/manhuabug:
 	go run . https://www.manhuabug.com/manga/the-legend-god-of-war-in-the-city/ 117
 grabber/manhwabreakup:
 	go run . https://www.manhwabreakup.com/manga/you-flirted-with-me-now-you-want-to-run/ 1
+# uses a real (visible) browser: the Cloudflare check never passes headless
 grabber/manhwadesu:
-	go run . https://manhwadesu.wiki/komik/wireless-onahole/ 62
+	go run . --browser-visible https://manhwadesu.email/komik/wireless-onahole/ 62
 grabber/manhwahub:
 	go run . https://manhwahub.to/manhwa/someone-stop-her/ 110
 grabber/manhwalist:
@@ -2016,8 +2141,6 @@ grabber/nekoproject:
 	go run . https://nekoproject.org/manga/daija-ni-totsuida-musume/ 21
 grabber/ngomik:
 	go run . https://02.ngomik.cc/manga/magic-emperor/ 462
-grabber/nirvanamanga:
-	go run . https://nirvanamanga.com/manga/operation-true-love/ 54
 grabber/nocfsb:
 	go run . https://nocfsb.com/manga/zona-0-restart/ 34
 grabber/noromax02:
@@ -2044,14 +2167,12 @@ grabber/sasangeyou:
 	go run . https://sasangeyou.net/manga/ikura-de-yaremasuka-original/ 1
 grabber/shijiescans:
 	go run . https://shijiescans.com/seri/solo-leveling/ 100
-grabber/siikomik:
-	go run . https://siikomik.id/komik/reverse-try/ 1
 grabber/singmanga:
 	go run . https://www.sing-manga.com/manga/your-throne/ 129
 grabber/slowmanga:
-	go run . https://www.slow-manga.net/manga/i-took-over-the-academy-with-a-single-sashimi-knife/ 46
+	go run . https://www.slowmanga.net/manga/eternally-regressing-knight/ 108
 grabber/speedmanga:
-	go run . https://speed-manga.net/manga/the-eternal-supreme/ 257
+	go run . https://speed-manga.com/manga/the-eternal-supreme/ 257
 grabber/tanukimanga:
 	go run . https://www.tanuki-manga.net/manga/magic-emperor/ 459
 grabber/tilkiscans:
@@ -2073,7 +2194,7 @@ grabber/sodsaime:
 grabber/yakshacomics:
 	go run . https://yakshacomics.com/manga/the-ultimate-wantless-godly-rich-system/ 73
 grabber/yaoiflix:
-	go run . https://yaoiflix.fit/manga/a-guide-thicker-than-blood/ 65
+	go run . https://yaoiflix.nl/manga/a-guide-thicker-than-blood-1/ 65
 
 # no code: recognised by their markup (tcb, Toivo Lite, WordPressCategory, Blogger)
 grabber/akanebanashimanga:
@@ -2113,7 +2234,7 @@ grabber/kaijunochapter:
 	go run . https://kaijunochapter.com/ 61
 
 grabber/kaliscan:
-	go run . https://kaliscan.org/manga/demon-slayer-kimetsu-no-yaiba-manga-in-colored/ 200
+	go run . https://kaliscan.org/manga/blood-link/ 132
 
 grabber/mangacrazy:
 	go run . https://mangacrazy.net/manga/summer-vacation-uncensored/ 59
@@ -2169,9 +2290,6 @@ grabber/4porncomic:
 grabber/arcurafansub:
 	go run . --browser-visible https://arcurafansub.com/manga/a-ghostly-song/ 24
 
-grabber/auntmanhwa:
-	go run . https://auntmanhwa.com/manhwa/milk-my-strawberries-uncensored/ 30
-
 grabber/bacakomik:
 	go run . https://bacakomik.my/komik/883432-eleceed/ 212
 
@@ -2196,8 +2314,9 @@ grabber/kiryuu:
 grabber/komikindoshop:
 	go run . https://komikindo.click/manga/mr-kims-general-shop/ 5
 
+# KomaVerse SPA, read through its JSON API
 grabber/kumapoi:
-	go run . https://kumapoi.info/manga/mom-eat-first/ 71
+	go run . https://kumapoi.cc/manga/mom-eat-first/ 71
 
 grabber/leermanhwas:
 	go run . https://leermanhwas.com/manhwa/el-estudiante-de-rango-ss-de-la-super-academia-de-magia/ 19
@@ -2218,13 +2337,13 @@ grabber/merlinshoujo:
 	go run . https://merlinshoujo.com/manga/akademinin-onur-ogrencisi/ 63
 
 grabber/mhscans:
-	go run . https://mhscans.com/comics/mhscans-el-maestro-de-la-mazmorra/ 88
+	go run . https://mhscans.com/comics/el-maestro-de-la-mazmorra 88
 
 grabber/myreadingcomic:
 	go run . https://myreadingcomic.com/comic/wireless-onahole/ 63
 
 grabber/narasininja:
-	go run . https://narasininja.net/komik/one-piece 611
+	go run . https://narasininja.net/komik/one-piece 1150
 
 grabber/novelcrow:
 	go run . https://novelcrow.com/comic/forbidden-fruits-tal3s-of-debauchery/ 5
@@ -2279,11 +2398,17 @@ grabber/comici:
 grabber/datgarscanlation:
 	go run . https://datgarscanlation.blogspot.com/2022/04/tonikaku-kawaii.html 160
 
+grabber/doujindesu:
+	go run . https://doujin.desu.xxx/manga/the-wicked-shaman 1
+
 grabber/doujinxh:
 	go run . https://doujinx-h.com/doujin/doraemon-bbm/ 1
 
 grabber/duoscanlators:
 	go run . https://duoscanlators.blogspot.com/2024/10/the-house-without-time.html 15
+
+grabber/fireforce:
+	go run . https://fireforcemanga.org 150
 
 grabber/grabberzone:
 	go run . https://grabber.zone/comics/sonic-bad-guys-espanol/ 3
@@ -2302,9 +2427,6 @@ grabber/inkapk:
 
 grabber/jujutsukaisenonline:
 	go run . https://w28.jujutsukaisen-online.com/ 150
-
-grabber/kaijuno8chapters:
-	go run . https://kaijuno8chapters.com/ 13
 
 grabber/lectordarkroomfansub:
 	go run . https://lector-darkroomfansub.blogspot.com/2023/03/hosaka-san-to-miyoshi-kun.html 8
@@ -2384,7 +2506,7 @@ grabber/yokaiteam:
 grabber/yurimoonsub:
 	go run . https://yurimoonsub.blogspot.com/2026/03/murmur.html 10
 
-# no code: PlainHTML selector entries (themesia, Madara, Next.js, FoOlSlide, mangavault)
+# no code: PlainHTML selector entries (themesia, Madara, Next.js, FoOlSlide)
 
 grabber/blmangafree:
 	go run . https://ww5.blmangafree.com/ 200
@@ -2435,7 +2557,8 @@ site-status:
 	@results=$$(mktemp); stamp=$$(mktemp); \
 	for t in $(TARGETS); do \
 		touch $$stamp; sleep 1; \
-		if $(MAKE) grabber/$$t && find . -maxdepth 1 -name '*.cbz' -newer $$stamp -print0 | xargs -0 go run ./tools/verify-cbz; then \
+		if $(MAKE) grabber/$$t && { find . -maxdepth 1 -name '*.cbz' -newer $$stamp | grep -q . || { echo "no CBZ written"; false; }; } \
+			&& find . -maxdepth 1 -name '*.cbz' -newer $$stamp -print0 | xargs -0 go run ./tools/verify-cbz; then \
 			echo "$$t pass" >> $$results; \
 		else \
 			echo "$$t fail" >> $$results; \
@@ -2460,16 +2583,20 @@ SMOKE_RESULTS ?= smoke-results.txt
 # targets CI can't run, so they stay out of the rotation (check them locally)
 SMOKE_EXCLUDE =
 # 403 from GitHub's runners, while residential connections work
-SMOKE_EXCLUDE += mangaball mangalib silentquill bigsolo luascans hivetoons eldermanga eskimangalar limonmanga uzaymanga afroditscans mangasorigines dandadanmanga gutsberserk hanamiheaven
+SMOKE_EXCLUDE += mangaball mangalib silentquill bigsolo luascans hivetoons eldermanga eskimangalar limonmanga uzaymanga afroditscans mangaskai dandadanmanga gutsberserk hanamiheaven deatte5 frieren lgbtics novelcrow yurionline chikari ikuhentai mangakulesi tenshimanga sxfmanga
 # Cloudflare-blocked, or rate-limited hard (429, or the app API)
-SMOKE_EXCLUDE += mangitto lilymanga mangaplus
+SMOKE_EXCLUDE += mangitto mangaplus
 # 429, reset, 530, a non-blog page or a stalled origin from GitHub's runners, while they pass locally
-SMOKE_EXCLUDE += ler999 lonertl mangaailand mangadelsiglotvmanga mangabats legionscans asialotuss mangastep
+SMOKE_EXCLUDE += ler999 lonertl mangaailand mangadelsiglotvmanga mangabats legionscans asialotuss mangastep ecchidoujin
+# Blogger answers GitHub's runners with 429s
+SMOKE_EXCLUDE += snscoeurturkey hanmokkuscan scanpinkrosa apenasumafa duoscanlators datgarscanlation heckscans animeallstar1 ngamenkomik05 shiyurasub solooscan re-yume xsanomanga shadowceviri yokaiteam
 # headless-browser grabbers, kept off the runners (most for challenges they can't get past)
-SMOKE_EXCLUDE += comix mkissa templetoons mangafire toonz toonx coffeemanga
+SMOKE_EXCLUDE += comix mkissa templetoons mangafire toonz toonx coffeemanga kencomics
 # 403 outside Japan: smoke-japan checks them from a runner there (smoke.yaml)
 SMOKE_JAPAN = asacomi bibibicomic bigcomics championcross comicgrowl comicroombase comicryu jnbooks comicride comici mangabang comirela gcomi hanayume hayacomic comicheros kansai kimicomi mangazegra mangabu mangalt nikkanspa namicomic piacomic rimacomiplus booklista takecomic younganimal youngchampion
 SMOKE_EXCLUDE += $(SMOKE_JAPAN)
+# actively fights downloaders (hourly key + honeypots); excluded from automated smoke rotation during trial
+SMOKE_EXCLUDE += doujindesu
 
 # every target of the grabber and grabber/html aggregates, read from this file
 # so a new site is one line there, minus SMOKE_EXCLUDE

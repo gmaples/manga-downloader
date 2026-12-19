@@ -42,6 +42,8 @@
     "emptyVolume": "none of its chapters could be downloaded",
     "exists": "{{name}} already exists",
     "noPages": "no pages found",
+    "placeholderAll": "all {{pages}} pages are the same image, probably the host's placeholder",
+    "placeholderMost": "{{same}} of {{pages}} pages are the same image, probably the host's placeholder",
     "todo": "not downloaded yet"
   }
 }

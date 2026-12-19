@@ -128,6 +128,15 @@ export function runningProgress(groups: Group[]): Overall {
 }
 
 /**
+ * Whether a load or an option change must wait: a series is loading, or the
+ * library updates (the backend refuses each of them). Running groups don't
+ * count: another series can load and start beside them.
+ */
+export function isBusy(state: Pick<State, 'loading' | 'library'>): boolean {
+  return state.loading || state.library.running;
+}
+
+/**
  * Why Download can't start right now, or "" when it can. These are the
  * refusals the backend would answer with, shown before the click instead of
  * after it. The backend stays the authority: its own refusal still shows.
@@ -135,6 +144,9 @@ export function runningProgress(groups: Group[]): Overall {
 export function downloadBlocker(state: State, t: T): string {
   if (state.loading) {
     return t('download.blocker.loading');
+  }
+  if (state.library.running) {
+    return t('download.blocker.libraryUpdating');
   }
   if (!state.loaded) {
     return t('download.blocker.notLoaded');

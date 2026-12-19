@@ -39,22 +39,6 @@ var mangatownSeriesPathRe = regexp.MustCompile(`^(/manga/[^/?#]+)(?:/|$)`)
 // mangahereHostRe matches any mangahere.cc host: bare, www., m., newm., etc.
 var mangahereHostRe = regexp.MustCompile(`(?i)(?:^|\.)mangahere\.cc$`)
 
-// mangahereChapterURL reports whether rawURL is a chapter/reader URL on
-// mangahere.cc or fanfox.net. It extracts the /manga/<slug> prefix via
-// mangatownSeriesPathRe and checks that more path follows, so volume segments
-// (/v98/) and decimal chapter numbers (/c001.1/) are accepted.
-func mangahereChapterURL(rawURL string) bool {
-	u, _ := url.Parse(rawURL)
-	if u == nil {
-		return false
-	}
-	m := mangatownSeriesPathRe.FindStringSubmatch(u.Path)
-	if m == nil {
-		return false
-	}
-	return strings.TrimPrefix(u.Path[len(m[1]):], "/") != ""
-}
-
 // mangahereSeriesURL extracts the series URL from a chapter URL, trimming the
 // path to /manga/<slug>/ and stripping query and fragment. Any *.mangahere.cc
 // host (m., newm., bare) is rewritten to www.mangahere.cc. Returns ("", false)
@@ -78,6 +62,26 @@ func mangahereSeriesURL(rawURL string) (string, bool) {
 	u.RawQuery = ""
 	u.Fragment = ""
 	return u.String(), true
+}
+
+// mangahereChapterRe captures the chapter folder of a reader path in the
+// mangahere family, /manga/{slug}/(v{volume}/)c{chapter}, whichever page follows
+var mangahereChapterRe = regexp.MustCompile(`^(/manga/[^/]+/(?:v[^/]+/)?c[^/]+)(?:/(?:\d+\.html)?)?$`)
+
+// mangahereLinkedID returns the ID the listing gives the chapter a reader link
+// is a page of: its folder followed by page ("1.html" on mangahere and fanfox,
+// "" on mangatown, as their lists link it), "" for any other URL
+func mangahereLinkedID(u *url.URL, page string) string {
+	match := mangahereChapterRe.FindStringSubmatch(u.Path)
+	if match == nil {
+		return ""
+	}
+	return match[1] + "/" + page
+}
+
+// LinkedID returns the chapter a reader link is a page of, "" for any other URL
+func (m *Mangatown) LinkedID() string {
+	return mangahereLinkedID(m.pastedURL(), "")
 }
 
 // Test returns true if the URL is a mangatown.com URL. The mobile host serves

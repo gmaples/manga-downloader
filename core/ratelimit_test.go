@@ -27,7 +27,7 @@ func TestDownloadSitsOut429sAndSavesTheLimit(t *testing.T) {
 		fakeChapter{number: 2, pages: 3, limitedOnce: map[int]bool{1: true}},
 	)
 	series, root := newSeries(t, site, false)
-	dir := SeriesDir(root, series.Title, "")
+	dir := taggedSeriesDir(root, series.Title, "")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestDownloadSitsOut429sAndSavesTheLimit(t *testing.T) {
 func TestLimiterSharedByRoot(t *testing.T) {
 	site := newFakeSite(t, fakeChapter{number: 1, pages: 1})
 	one, root := newSeries(t, site, false)
-	two := one.WithOutputDir(SeriesDir(root, "Other", ""))
+	two := one.WithOutputDir(taggedSeriesDir(root, "Other", ""))
 
 	a, releaseA := one.limiter(root)
 	defer releaseA()

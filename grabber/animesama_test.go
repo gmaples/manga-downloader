@@ -30,6 +30,25 @@ func TestAnimeSamaTest(t *testing.T) {
 			t.Errorf("Test(%q) = %v, want %v", tt.url, got, tt.want)
 		}
 	}
+
+	moved := []struct {
+		url, want string
+	}{
+		{"https://anime-sama.to/catalogue/chainsaw-man/scan/vf/", "https://anime-sama.tv/catalogue/chainsaw-man/scan/vf/"},
+		{"http://anime-sama.si/catalogue/chainsaw-man/", "https://anime-sama.tv/catalogue/chainsaw-man/"},
+		{"https://anime-sama.tv/catalogue/chainsaw-man/scan/vf/", "https://anime-sama.tv/catalogue/chainsaw-man/scan/vf/"},
+		{"http://anime-sama.tv/catalogue/chainsaw-man/scan/vf/", "https://anime-sama.tv/catalogue/chainsaw-man/scan/vf/"},
+		{"https://www.anime-sama.to/catalogue/x/scan/vf/?a=1#b", "https://anime-sama.tv/catalogue/x/scan/vf/?a=1#b"},
+	}
+	for _, tt := range moved {
+		a := NewAnimeSama(&Grabber{URL: tt.url})
+		if _, err := a.Test(); err != nil {
+			t.Fatalf("Test(%q): %v", tt.url, err)
+		}
+		if a.URL != tt.want {
+			t.Errorf("Test(%q) moved the URL to %q, want %q", tt.url, a.URL, tt.want)
+		}
+	}
 }
 
 func TestAnimeSamaPath(t *testing.T) {
@@ -274,8 +293,8 @@ func TestAnimeSamaSeriesPageWithoutScans(t *testing.T) {
 	defer srv.Close()
 
 	a := NewAnimeSama(&Grabber{URL: srv.URL + "/catalogue/chainsaw-man/", Settings: &Settings{}})
-	if _, errs := a.FetchChapters(); len(errs) != 1 {
-		t.Fatalf("FetchChapters() errors = %v, want one error", errs)
+	if _, errs := a.FetchChapters(); len(errs) != 1 || !strings.Contains(errs[0].Error(), "lists no scans") {
+		t.Fatalf("FetchChapters() errors = %v, want the no-scans error", errs)
 	}
 }
 

@@ -14,13 +14,10 @@ import (
 	"github.com/elboletaire/manga-downloader/browser"
 )
 
-// Teamshadowi is a grabber for team-shadowi.com, a French scanlation site
-// built on the Next.js App Router. It doesn't use the classic __NEXT_DATA__
-// script tag; instead the whole rendered page (including every fetched prop)
-// is streamed as escaped JSON string chunks inside a series of
-// `self.__next_f.push([1,"..."])` calls. The series page's payload embeds
-// not only the chapter list but every chapter's full page-image URLs
-// already resolved, so no separate reader-page fetch is ever needed.
+// Teamshadowi is a grabber for teamshadowi.org (formerly team-shadowi.com), a
+// French Next.js App Router site whose data is streamed in `self.__next_f.push`
+// chunks, not __NEXT_DATA__. The series payload already holds every chapter's
+// page images, so no reader-page fetch is needed.
 type Teamshadowi struct {
 	*Grabber
 	data *teamshadowiPublicData
@@ -29,13 +26,14 @@ type Teamshadowi struct {
 // headless never passes its Cloudflare challenge, so skip the doomed probe
 func init() {
 	browser.RequireVisible("team-shadowi.com")
+	browser.RequireVisible("teamshadowi.org")
 }
 
 func NewTeamshadowi(g *Grabber) *Teamshadowi {
 	return &Teamshadowi{Grabber: g}
 }
 
-// TeamshadowiChapter represents a team-shadowi.com chapter. Its pages are
+// TeamshadowiChapter represents a teamshadowi.org chapter. Its pages are
 // already known from the series page fetch, so FetchChapter needs no
 // further network call.
 type TeamshadowiChapter struct {
@@ -43,12 +41,37 @@ type TeamshadowiChapter struct {
 }
 
 // teamshadowiChapterRe matches reader URLs like /read/{slug}/{chapter}
-var teamshadowiChapterRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?team-shadowi\.com/read/([^/?#]+)/`)
+var teamshadowiChapterRe = regexp.MustCompile(`(?i)^https?://(?:www\.)?(?:teamshadowi\.org|team-shadowi\.com)/read/([^/?#]+)/`)
 
-// Test returns true if the URL is a team-shadowi.com URL
+// teamshadowiHostRe matches the current domain and the old one, with or without www.
+var teamshadowiHostRe = regexp.MustCompile(`(?i)^(?:www\.)?(?:teamshadowi\.org|team-shadowi\.com)$`)
+
+// teamshadowiSeriesRe captures the slug of a series URL, /series/{slug}
+var teamshadowiSeriesRe = regexp.MustCompile(`/series/([^/?#]+)`)
+
+// LinkedID returns the chapter a reader link (/read/{slug}/{n}) names, by its path
+func (t *Teamshadowi) LinkedID() string {
+	return t.pathLinkedID(t.URL)
+}
+
+// Test returns true if the URL is a teamshadowi.org or team-shadowi.com URL.
+// Domain-matched because the site is browser-gated, so its markup can't be read without one.
 func (t *Teamshadowi) Test() (bool, error) {
-	re := regexp.MustCompile(`team-shadowi\.com`)
-	return re.MatchString(t.URL), nil
+	u, err := url.Parse(t.URL)
+	if err != nil || !teamshadowiHostRe.MatchString(u.Hostname()) {
+		return false, nil
+	}
+
+	// the old host is a static "moved" page, so point the URL at the new one
+	if strings.EqualFold(strings.TrimPrefix(u.Hostname(), "www."), "team-shadowi.com") {
+		u.Scheme = "https"
+		u.Host = "www.teamshadowi.org"
+		u.RawQuery = ""
+		u.Fragment = ""
+		t.URL = u.String()
+	}
+
+	return true, nil
 }
 
 // resolveSeriesURL rewrites a reader URL (/read/{slug}/...) to the series URL
@@ -88,6 +111,7 @@ func (t *Teamshadowi) FetchChapters() (Filterables, []error) {
 		return nil, []error{err}
 	}
 
+	slug := submatch(teamshadowiSeriesRe, t.URL, 1)
 	chapters := make(Filterables, 0, len(data.Chapters))
 	for _, c := range data.Chapters {
 		number, err := strconv.ParseFloat(c.Number, 64)
@@ -111,6 +135,7 @@ func (t *Teamshadowi) FetchChapters() (Filterables, []error) {
 				Pages:      pages,
 				Language:   "en",
 				Label:      Label{Style: LabelPrefixed, Number: c.Number},
+				ID:         "/read/" + slug + "/" + c.Number,
 			},
 		})
 	}
@@ -265,7 +290,7 @@ func extractBalancedJSON(s, marker string) (string, error) {
 	return "", fmt.Errorf("unbalanced JSON object after marker %q", marker)
 }
 
-// teamshadowiPublicData is the JSON payload embedded in team-shadowi.com
+// teamshadowiPublicData is the JSON payload embedded in teamshadowi.org
 // series pages
 type teamshadowiPublicData struct {
 	Series struct {

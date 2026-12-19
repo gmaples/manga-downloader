@@ -5,17 +5,18 @@
     "stale": "Los filtros han cambiado: recarga la serie primero.",
     "noChapters": "Selecciona al menos un capítulo.",
     "noVolumes": "El sitio no lista volúmenes: indícalos como rangos de capítulos, p. ej. {{example}}.",
+    "libraryUpdating": "La biblioteca se está actualizando. Espera a que termine.",
     "allQueued": "Los capítulos seleccionados ya están en la descarga de esta serie.",
     "unchanged": "Esta selección ya se inició: cámbiala para volver a descargar."
   },
   "label": {
     "download": "Descargar",
     "chapters": "Descargar {{chapters}}",
-    "add": "Añadir {{chapters}} a la cola",
     "bundle": "Descargar {{chapters}} en un paquete",
     "volumes": "Descargar {{volumes}} ({{chapters}})",
     "volumesAndChapters": "Descargar {{volumes}} y {{chapters}}",
-    "partsMerged": "Descargar {{chapters}}, con las partes unidas"
+    "partsMerged": "Descargar {{chapters}}, con las partes unidas",
+    "add": "Añadir {{chapters}} a la cola"
   },
   "dest": {
     "cbzFiles": "Archivos CBZ",
@@ -41,13 +42,13 @@
     "chapters": "{{done}} de {{total}} capítulos terminados",
     "files": "{{done}} de {{total}} archivos terminados",
     "bundle": "Creando el paquete",
-    "groups": "{{count}} descargas · {{done}} de {{total}} terminados",
     "finishing": "Terminando los capítulos en curso",
-    "cancelHint": "Los capítulos que ya se descargan terminarán; no empezará ninguno nuevo."
+    "cancelHint": "Los capítulos que ya se descargan terminarán; no empezará ninguno nuevo.",
+    "groups": "{{count}} descargas · {{done}} de {{total}} terminados"
   },
   "cancelling": "Cancelando…",
-  "cancelAll": "Cancelar todo",
   "failed": "No se puede descargar: {{error}}",
+  "cancelAll": "Cancelar todo",
   "site": {
     "list": "Progreso por sitio",
     "label": "Progreso de {{site}}",

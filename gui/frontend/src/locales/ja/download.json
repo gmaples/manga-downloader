@@ -5,17 +5,18 @@
     "stale": "絞り込みが変わりました。先に作品を読み込み直してください。",
     "noChapters": "話を1つ以上選択してください。",
     "noVolumes": "サイトに巻の情報がありません。話の範囲で入力してください（例: {{example}}）。",
+    "libraryUpdating": "ライブラリを更新中です。終わるまでお待ちください。",
     "allQueued": "選択した話はすでにこの作品のダウンロードに含まれています。",
     "unchanged": "この選択はすでに開始しました。もう一度ダウンロードするには選択を変えてください。"
   },
   "label": {
     "download": "ダウンロード",
     "chapters": "{{chapters}}をダウンロード",
-    "add": "{{chapters}}をキューに追加",
     "bundle": "{{chapters}}を1ファイルでダウンロード",
     "volumes": "{{volumes}}をダウンロード（{{chapters}}）",
     "volumesAndChapters": "{{volumes}}と{{chapters}}をダウンロード",
-    "partsMerged": "{{chapters}}をダウンロード（パートを結合）"
+    "partsMerged": "{{chapters}}をダウンロード（パートを結合）",
+    "add": "{{chapters}}をキューに追加"
   },
   "dest": {
     "cbzFiles": "CBZファイル",
@@ -41,13 +42,13 @@
     "chapters": "全{{total}}話中{{done}}話が完了",
     "files": "全{{total}}ファイル中{{done}}ファイルが完了",
     "bundle": "1ファイルにまとめています",
-    "groups": "{{count}}件のダウンロード · {{total}}件中{{done}}件完了",
     "finishing": "ダウンロード中の話を完了させています",
-    "cancelHint": "ダウンロード中の話は完了させ、新しい話は開始しません。"
+    "cancelHint": "ダウンロード中の話は完了させ、新しい話は開始しません。",
+    "groups": "{{count}}件のダウンロード · {{total}}件中{{done}}件完了"
   },
   "cancelling": "キャンセル中…",
-  "cancelAll": "すべてキャンセル",
   "failed": "ダウンロードできません: {{error}}",
+  "cancelAll": "すべてキャンセル",
   "site": {
     "list": "サイトごとの進行状況",
     "label": "{{site}}の進行状況",
