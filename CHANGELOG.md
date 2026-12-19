@@ -21,6 +21,16 @@ as they are.
 What the fork changes, and why, is described in the README's
 "About this fork" section. Android details are in [docs/android.md](docs/android.md).
 
+## v29.0.0-series-folders.64 (2026-12-18): the Library follows downloaded series, macOS
+
+Build 63 plus: when the Library shows, each series a download saved chapters
+of (by the app's history.txt) that the library doesn't hold yet is added to
+series.yaml, by its URL (Greg, 2026-12-18: "library should 'find' series that
+have been downloaded and follow them"). history.txt marks it `library: yes`,
+so a series removed from the library isn't added again. *Update library* is
+the Library's existing update button. Built for macOS on Greg's Mac, from the
+PR branch.
+
 ## v29.0.0-series-folders.63 (2026-12-18): Series folders on for everyone, macOS
 
 Build 62 plus: an "off" for *Series folders* that builds 58 to 62 saved in

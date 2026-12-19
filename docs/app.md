@@ -376,6 +376,12 @@ host and "not updated yet" until the first update. A lookup that fails shows
 *Lookup failed* and the reason on its row. The series is still updated at its
 turn.
 
+**Downloaded series are followed (this fork).** When the Library shows, every
+series a download saved chapters of (from the app's history) that the library
+doesn't hold yet is added to it, by the URL it was downloaded from. Each series
+is added once: one you remove from the library stays out. Only the URL is
+written, so the series uses the library's defaults.
+
 **Adding from the Series screen.** *Add to library* on the Series screen adds the
 series you have loaded, with its title and chapter count, so nothing is looked up
 again. Its language and scanlation group are written as the series' own options,

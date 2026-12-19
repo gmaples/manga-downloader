@@ -833,6 +833,9 @@ func libraryKeys() []LibraryKeyDTO {
 // only that once per launch: a key the user removed stays removed.
 func (a *App) Library() LibraryDTO {
 	dto, _ := a.ctrl.lib.refresh(false)
+	if a.followDownloaded() > 0 {
+		dto = a.ctrl.lib.snapshot()
+	}
 	if !dto.Exists || dto.Error != nil || a.libraryNamed.Load() {
 		return dto
 	}
@@ -868,6 +871,9 @@ func (a *App) ReloadLibrary() (LibraryDTO, error) {
 // when it changed on disk. The window calls it when it gets the focus.
 func (a *App) CheckLibrary() LibraryDTO {
 	dto, _ := a.ctrl.lib.refresh(false)
+	if a.followDownloaded() > 0 {
+		dto = a.ctrl.lib.snapshot()
+	}
 	return dto
 }
 
